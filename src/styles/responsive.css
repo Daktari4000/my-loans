@@ -6,6 +6,26 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .form-input, .form-select, .form-textarea { min-width: 0; max-width: 100%; }
 section[id] { scroll-margin-top: calc(var(--nav-h) + 12px); }
 
+.demo-activity-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; }
+.demo-activity-heading .dash-fx-title { margin-bottom: 2px; }
+.demo-activity-label { color: var(--t-second); font-size: 11px; }
+.demo-activity-toggle {
+  border: 1px solid var(--border-md); border-radius: 7px; background: var(--panel);
+  color: var(--t-primary); padding: 5px 10px; font: 500 11px var(--body); cursor: pointer;
+}
+.demo-activity-toggle:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+.demo-activity-list { min-height: 230px; }
+.demo-activity-row {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  min-height: 46px; padding: 7px 0; border-bottom: 1px solid var(--border);
+}
+.demo-activity-row:last-child { border-bottom: 0; }
+.demo-activity-person, .demo-activity-event { display: flex; flex-direction: column; min-width: 0; }
+.demo-activity-person strong, .demo-activity-event strong { color: var(--t-primary); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
+.demo-activity-person span { color: var(--t-second); font: 11px/1.5 var(--mono); }
+.demo-activity-event { text-align: right; flex-shrink: 0; }
+.demo-activity-event span { color: var(--em-200); font-size: 11px; line-height: 1.4; }
+
 @media (max-width: 1100px) {
   .nav-inner { padding: 0 24px; gap: 12px; }
   .nav-menu-toggle { display: flex; }
@@ -21,6 +41,13 @@ section[id] { scroll-margin-top: calc(var(--nav-h) + 12px); }
   .nav-links.is-open { display: flex; }
   .nav-links a { padding: 12px 14px; font-size: 15px; }
   .nav-cta { margin-left: auto; }
+}
+
+@media (min-width: 901px) and (max-width: 1100px) {
+  .hero-body { padding-left: 32px; padding-right: 32px; gap: 24px; }
+  .hero-right { display: block; flex: 0 0 380px; min-width: 0; }
+  .hero-h1 { font-size: clamp(40px, 5vw, 58px); }
+  .hero-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 }
 
 @media (max-width: 900px) {
