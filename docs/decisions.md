@@ -2,7 +2,7 @@
 
 ## Current frontend
 
-Use the existing Hustler Loans interface as the product frontend. Preserve the design, content order, loading motion, emblem, calculator and application experience. The active implementation is React/Vite at the root. The previously selected Next.js and TypeScript migration should preserve that experience when implemented.
+Use the existing Hustler Loans interface as the product frontend. Preserve the design, content order, loading motion, emblem, calculator and application experience. The active implementation is React/Vite in `frontend/`. The earlier Next.js tree is preserved in `archive/next-frontend/` and is inactive.
 
 ## Backend and data
 
@@ -18,7 +18,7 @@ The project owner prefers account management within Hustler Loans and has not se
 
 ## Administration
 
-Defer staff and administrator routes and screens. The existing placeholder directories reserve their location. Prioritize pricing, borrower applications, account status and repayment workflows first.
+Defer staff and administrator routes and screens. Earlier admin page drafts are preserved in the inactive archive. Prioritize pricing, borrower applications, account status and repayment workflows first.
 
 ## Open decisions
 

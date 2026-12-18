@@ -1,4 +1,9 @@
-# Hustler Loans architecture
+# System architecture
+
+## Current structure
+
+The active React/Vite application lives in `frontend/`. The earlier Next.js tree is preserved in `archive/next-frontend/` and is inactive. The Python API and database integration remain planned work. See [the refactoring record](refactoring-report.md) for the implemented scope.
+
 
 ## Scope
 

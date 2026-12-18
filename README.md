@@ -1,37 +1,41 @@
 # Hustler Loans
 
-Hustler Loans is a Kenyan lending platform with an existing React website and a planned Python API, Supabase database and M-Pesa integration.
+Hustler Loans is a Kenyan lending platform. The active customer interface is the existing React/Vite site in `frontend/`. The Python backend and Supabase integration are still under development.
 
-## Current application
+## Run the frontend
 
-The active website runs from the repository root. Use `npm install` and `npm run dev` for local development, or `npm run build` for the current production build. The website includes loan cards, a calculator, a six-step application preview and a simulated activity feed. Applications and payments are not persisted yet.
+Install Node.js and npm, then run from the repository root.
 
-## Project areas
+```powershell
+Set-Location frontend
+npm ci
+npm run dev
+```
 
-| Directory | Purpose |
+Open the local address printed by Vite. To build the site, run `npm run build` from `frontend/`. The output is in `frontend/dist/`.
+
+## Run the pricing tests
+
+Install Python 3.11 or later, then run from the repository root.
+
+```powershell
+Set-Location backend
+python -m unittest discover -s tests/unit -v
+```
+
+The pricing module calculates indicative quotes for the eight supplied packages over 12 months. It keeps the withdrawal fee separate and assumes it is paid separately. The final instalment absorbs rounding differences. Business approval of fee treatment and loan agreements is still required.
+
+## Project layout
+
+| Location | Purpose |
 | --- | --- |
-| `src/` and `public/` | Current working React/Vite frontend and assets |
-| `frontend/` | Reserved Next.js migration of the current interface |
-| `backend/` | Python API modules and local settings |
-| `supabase/` | Planned SQL migrations and development seed data |
-| `docs/` | Architecture, business rules and delivery documentation |
-| `tests/` | Reserved test areas for future implementations |
+| `frontend/` | Active React/Vite customer site |
+| `backend/app/` | Python modules, mostly awaiting implementation |
+| `backend/tests/` | Python unit tests |
+| `supabase/` | Database work and seed resources |
+| `docs/` | Architecture, rules, deployment and delivery records |
+| `archive/next-frontend/` | Preserved earlier Next.js tree, inactive |
 
-The new frontend and most backend modules are placeholders. Staff and administrator routes are deferred. The root website remains the active application during development.
+See [the refactoring report](docs/refactoring-report.md), [test results](docs/testing-report.md), [directory tree](docs/project-tree.md), and [deployment notes](docs/deployment.md).
 
-## Architecture documents
-
-- [System architecture](docs/architecture.md)
-- [Frontend architecture](docs/frontend-architecture.md)
-- [Backend architecture](docs/backend-architecture.md)
-- [Database design](docs/database.md)
-- [API contract](docs/api.md)
-- [Loan business rules](docs/business-rules.md)
-- [Daraja and payment workflow](docs/payments.md)
-- [Deployment and local setup](docs/deployment.md)
-- [Delivery roadmap](docs/roadmap.md)
-- [Architecture decisions](docs/decisions.md)
-
-## Local Python settings
-
-See [deployment and local setup](docs/deployment.md) for the virtual environment and local configuration files. Supabase and Daraja values must be supplied for the corresponding development services before those integrations can run.
+The frontend currently includes preview-only application interactions. The API entry point is a placeholder. Registration, persistent applications, payments, loan disbursement and repayments are unavailable. Staff and admin routes are deferred.

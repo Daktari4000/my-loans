@@ -2,15 +2,15 @@
 
 ## Existing website
 
-The current frontend is the approved Hustler Loans experience. Its entry point is `index.html` and `src/main.jsx`. `src/App.jsx` chooses the landing page or application using the URL hash and controls the loading transition. The website currently runs with React and Vite from the repository root.
+The current frontend is the approved Hustler Loans experience. Its entry point is `index.html` and `frontend/src/main.jsx`. `frontend/src/App.jsx` chooses the landing page or application using the URL hash and controls the loading transition. The website currently runs with React and Vite from `frontend/`.
 
-`src/components/landing/LandingPage.jsx` composes the public sections. The home section contains the hero, dashboard preview and moving analytics strip. Loan options follow the hero, then quick actions, calculator, application information, impact, compliance, investors, FAQs and contact. The footer and navigation share the H emblem asset in `public/assets/`.
+`frontend/src/components/landing/LandingPage.jsx` composes the public sections. The home section contains the hero, dashboard preview and moving analytics strip. Loan options follow the hero, then quick actions, calculator, application information, impact, compliance, investors, FAQs and contact. The footer and navigation share the H emblem asset in `frontend/public/assets/`.
 
-Much of the existing content lives in `src/markup/` as HTML strings rendered by `HtmlMarkup.jsx`. Some interactions run through `src/legacy/landingInteractions.js`. The application page has its own React state and uses the wizard markup from `src/markup/application.js`. Styles live in `src/styles/`, including the mobile overrides in `responsive.css`.
+Much of the existing content lives in `frontend/src/markup/` as HTML strings rendered by `HtmlMarkup.jsx`. Some interactions run through `frontend/src/legacy/landingInteractions.js`. The application page has its own React state and uses the wizard markup from `frontend/src/markup/application.js`. Styles live in `frontend/src/styles/`, including the mobile overrides in `responsive.css`.
 
 ## Preserve the experience
 
-Keep the H emblem, favicon, loading motion, colors, typography, page order, loan cards, calculator layout, mobile menu and six-step application. Keep the existing responsive behavior while improving individual components. The `frontend/` directory reserves a future Next.js and TypeScript migration. Its page files are placeholders and cannot run as a separate application yet. Do not replace the working root site with those placeholders.
+Keep the H emblem, favicon, loading motion, colors, typography, page order, loan cards, calculator layout, mobile menu and six-step application. Keep the existing responsive behavior while improving individual components. The previous Next.js tree is preserved in `archive/next-frontend/` and is inactive.
 
 ## Data integration
 
