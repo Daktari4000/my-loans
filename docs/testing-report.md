@@ -1,14 +1,19 @@
-# Testing report
+# Verification report
 
 ## Executed
 
 | Check | Result |
 | --- | --- |
-| `npm run build --prefix frontend` | Passed. Vite transformed 53 modules and produced the production build. |
-| `python -m unittest discover -s tests/unit -v` from `backend/` | Passed. Three tests ran, including package subtests. |
+| Frontend production build | Passed, 54 modules transformed |
+| Python pricing unit tests | Passed, 3 tests |
+| API startup and health request | Passed |
+| Vite proxy to API package list | Passed, 8 packages returned |
+| Vite proxy to quote for KSh 20,000 | Passed, interest 3,840.00, fee 999.00, total outlay 24,839.00 |
+| Unsupported package quote | Passed, HTTP 422 |
+| Frontend HTML and calculator module requests | Passed |
 
-## Not executed
+## Limits
 
-No database migrations, external payment workflows or end-to-end browser tests were executed. The backend entry point remains a placeholder and the required integrations are not connected. The build confirms compilation of the moved frontend, and does not establish browser behavior.
+The frontend build and HTTP checks do not establish visual browser behavior. Application, account, loan, repayment and payment route modules remain placeholders. Their end-to-end workflows have not been verified. Application submission is explicitly unavailable in the wizard.
 
-No authentication, access-control or payment callback verification was performed. These areas remain unverified and require separate qualified review before production use.
+No migrations were created or executed. No live payment was initiated.

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import HtmlMarkup from './HtmlMarkup.jsx';
+import { getLoanQuote } from '../services/api/pricing.js';
 import { applicationWizardMarkup } from '../markup/application.js';
 
 function formatShillings(amount) {
@@ -41,37 +42,40 @@ export default function ApplicationPage({ amount, fee }) {
       }
     }
 
-    function refreshReview() {
+    let reviewController;
+    async function refreshReview() {
+      reviewController?.abort();
+      reviewController = new AbortController();
       const accountPanel = wizard.querySelector('.wiz-step-panel[data-panel="1"]');
       const loanPanel = wizard.querySelector('.wiz-step-panel[data-panel="2"]');
       const applicant = accountPanel?.querySelector('.form-group input[type="text"]')?.value.trim() || '—';
       const product = loanPanel?.querySelector('select')?.value || '—';
       const principal = Number(loanPanel?.querySelector('input[type="number"]')?.value || 0);
-      const term = loanPanel?.querySelectorAll('select')[1]?.value || '';
-      const months = Number(term.match(/\d+/)?.[0] || 0);
-      const schedule = [[1000,199],[3000,299],[5000,399],[10000,599],[20000,999],[30000,1499],[50000,1600],[100000,4999]];
-      const scheduledFee = schedule.find(([tier]) => principal <= tier)?.[1] ?? null;
-      const withdrawalFee = Number(fee) > 0 ? Number(fee) : scheduledFee;
-      const interest = principal * 0.016 * months;
-      const total = principal + interest;
-      const monthly = months > 0 ? total / months : 0;
-      const totalCost = withdrawalFee === null ? null : total + withdrawalFee;
       const rows = wizard.querySelectorAll('.review-row .rv');
-      const values = [
-        applicant,
-        product,
-        formatShillings(principal),
-        withdrawalFee === null ? 'Fee quote required' : `${formatShillings(withdrawalFee)} (due after submitting)`,
-        `${formatShillings(principal)} to M-Pesa after approval`,
-        term || '—',
-        totalCost === null ? 'Fee quote required' : formatShillings(totalCost),
-        formatShillings(monthly),
-        'As shown in your loan agreement',
-      ];
-      rows.forEach((row, index) => { if (values[index] !== undefined) row.textContent = values[index]; });
+      const show = (values) => rows.forEach((row, index) => {
+        if (values[index] !== undefined) row.textContent = values[index];
+      });
+      show([applicant, product, formatShillings(principal), 'Loading quote…', '—', '12 months', '—', '—', 'As shown in your loan agreement']);
+      try {
+        const quote = await getLoanQuote(principal, reviewController.signal);
+        if (currentStep !== 6) return;
+        show([
+          applicant, product, formatShillings(quote.principal),
+          formatShillings(quote.withdrawal_fee),
+          formatShillings(quote.principal) + ' to M-Pesa after approval',
+          quote.months + ' months', formatShillings(quote.total_outlay),
+          formatShillings(quote.instalments[0]), 'As shown in your loan agreement',
+        ]);
+      } catch (error) {
+        if (error.name !== 'AbortError' && currentStep === 6) {
+          show([applicant, product, formatShillings(principal), 'Quote unavailable', '—', '—', '—', '—', '—']);
+          setError('A quote is unavailable for this amount. Choose a supported package or try again.');
+        }
+      }
     }
 
     function showStep(step) {
+      if (step !== 6) reviewController?.abort();
       currentStep = Math.max(1, Math.min(6, step));
       if (currentStep === 6) refreshReview();
       panels.forEach((panel) => panel.classList.toggle('active', Number(panel.dataset.panel) === currentStep));
@@ -133,20 +137,7 @@ export default function ApplicationPage({ amount, fee }) {
         showStep(currentStep + 1);
         return;
       }
-      const accountPanel = wizard.querySelector('.wiz-step-panel[data-panel="1"]');
-      const loanPanel = wizard.querySelector('.wiz-step-panel[data-panel="2"]');
-      const applicantName = accountPanel?.querySelector('input[type="text"]')?.value.trim() || 'Applicant';
-      const phone = accountPanel?.querySelector('input[type="tel"]')?.value.trim() || '';
-      const product = loanPanel?.querySelector('select')?.value || 'Loan application';
-      const principal = Number(loanPanel?.querySelector('input[type="number"]')?.value || amount || 0);
-      const term = loanPanel?.querySelectorAll('select')[1]?.value || 'Term pending';
-      const months = Number(term.match(/\d+/)?.[0] || 0);
-      const schedule = [[1000,199],[3000,299],[5000,399],[10000,599],[20000,999],[30000,1499],[50000,1600],[100000,4999]];
-      const scheduledFee = schedule.find(([tier]) => principal <= tier)?.[1] ?? null;
-      const withdrawalFee = Number(fee) > 0 ? Number(fee) : scheduledFee;
-      const totalCost = withdrawalFee === null ? null : principal + (principal * 0.016 * months) + withdrawalFee;
-      setSubmittedApplication({ applicantName, phone, product, principal, term, withdrawalFee, totalCost, submittedAt: new Date() });
-      setError('');
+      setError('Application submission is unavailable while the application service is being connected. Your details remain on this page.');
     };
 
     previousButton?.addEventListener('click', handlePrevious);
@@ -154,6 +145,7 @@ export default function ApplicationPage({ amount, fee }) {
     showStep(1);
 
     return () => {
+      reviewController?.abort();
       previousButton?.removeEventListener('click', handlePrevious);
       nextButton?.removeEventListener('click', handleNext);
     };
