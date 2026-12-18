@@ -1,0 +1,106 @@
+/* Keep wide content within its own container at narrow viewport widths. */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+.container, .nav-inner, .hero-body, .footer-inner,
+.calc-panel, .calc-summary, .comp-content, .contact-form-card,
+.wizard-wrap, .form-group, .pn-content { min-width: 0; }
+.form-input, .form-select, .form-textarea { min-width: 0; max-width: 100%; }
+section[id] { scroll-margin-top: calc(var(--nav-h) + 12px); }
+
+@media (max-width: 1100px) {
+  .nav-inner { padding: 0 24px; gap: 12px; }
+  .nav-menu-toggle { display: flex; }
+  .nav-links {
+    display: none; position: absolute; top: 100%; left: 0; right: 0;
+    flex-direction: column; align-items: stretch; gap: 4px;
+    padding: 12px 18px max(18px, env(safe-area-inset-bottom));
+    max-height: calc(100vh - var(--nav-h));
+    max-height: calc(100dvh - var(--nav-h)); overflow-y: auto;
+    background: var(--ink); border-bottom: 1px solid var(--border-md);
+    box-shadow: 0 16px 32px rgba(0,0,0,.3);
+  }
+  .nav-links.is-open { display: flex; }
+  .nav-links a { padding: 12px 14px; font-size: 15px; }
+  .nav-cta { margin-left: auto; }
+}
+
+@media (max-width: 900px) {
+  #home { min-height: 100svh; }
+  .hero-body { flex-direction: column; align-items: stretch; gap: 32px; }
+  .hero-left { max-width: none; flex: none; }
+  .hero-right { display: block; flex: none; width: 100%; max-width: 540px; margin: 0 auto; }
+  .hero-dashboard { animation: none; }
+  .market-cards, .tracks-grid, .portfolio-grid, .faq-layout,
+  .contact-layout, .inv-layout, .calc-layout, .compliance-layout { grid-template-columns: minmax(0, 1fr); }
+  .fee-wrap { overflow-x: auto; }
+  .fee-table-el { min-width: 610px; }
+  .rights-table-wrap { overflow-x: auto; }
+  .rights-table { min-width: 490px; }
+  .fee-table-el th, .fee-table-el td { padding: 13px 18px; }
+  .rights-table th, .rights-table td { padding: 12px 14px; }
+}
+
+@media (max-width: 600px) {
+  :root { --nav-h: 62px; }
+  .container, .footer-inner { padding-left: 18px; padding-right: 18px; }
+  .section { padding: 62px 0; }
+  .section-sm { padding: 42px 0; }
+  .nav-inner { padding: 0 12px; gap: 7px; }
+  .nav-menu-toggle { min-height: 40px; }
+  .hero-body { padding: 34px 18px 22px; gap: 26px; }
+  .hero-badge { max-width: 100%; margin-bottom: 20px; }
+  .hero-badge span { font-size: 10px; }
+  .hero-h1 { font-size: clamp(34px, 9vw, 50px); margin-bottom: 18px; overflow-wrap: anywhere; }
+  .hero-desc { font-size: 15px; margin-bottom: 24px; }
+  .hero-cta-row { gap: 10px; margin-bottom: 24px; }
+  .hero-cta-row > a { justify-content: center; padding: 12px 16px; }
+  .hero-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 12px; padding-top: 22px; }
+  .hstat-num { font-size: 26px; }
+  .hstat-label { font-size: 11px; }
+  .dash-header, .dash-fx { padding: 14px; }
+  .kpi-cell { padding: 14px 12px; }
+  .kpi-val { font-size: clamp(15px, 4.5vw, 20px); overflow-wrap: anywhere; }
+  .sec-h2 { font-size: clamp(29px, 8vw, 40px); }
+  .sec-sub { font-size: 15px; margin-bottom: 30px; }
+  .qa-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .loan-glass-grid, .tracks-grid { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .loan-glass-card, .track-card { padding: 22px 18px; }
+  .payment-notice, .prop-notice { padding: 18px 14px; gap: 10px; margin-bottom: 24px; }
+  .pn-icon { font-size: 22px; }
+  .calc-panel, .calc-summary, .contact-form-card, .lp-cta-card { padding: 20px 16px; }
+  .calc-res-cell { padding: 12px 10px; }
+  .calc-res-val { font-size: 14px; overflow-wrap: anywhere; }
+  .calc-total-num { font-size: clamp(28px, 8vw, 40px); }
+  .application-page { padding: 24px 14px 48px; }
+  .application-page-heading { margin-bottom: 24px; }
+  .wizard-head, .wizard-body, .wizard-footer { padding: 18px 14px; }
+  .wizard-steps-bar { padding: 14px; }
+  .wizard-steps-bar { align-items: flex-start; gap: 3px; }
+  .wstep { flex: 1 1 0; min-width: 0; flex-direction: column; gap: 5px; text-align: center; }
+  .wstep-num { width: 27px; height: 27px; font-size: 11px; }
+  .wstep-label { white-space: normal; font-size: 9px; overflow-wrap: anywhere; }
+  .wstep-sub, .wconn { display: none; }
+  .wizard-footer { gap: 10px; }
+  .review-row { gap: 10px; }
+  .review-row .rv { min-width: 0; text-align: right; overflow-wrap: anywhere; }
+  .form-input, .form-select, .form-textarea { font-size: 16px; }
+  .comp-section, .declaration-box { padding: 20px 14px; }
+  .comp-section h2 { font-size: 25px; }
+  .comp-section h3 { font-size: 20px; }
+  .cmethod { padding: 14px 12px; gap: 10px; }
+  .cmethod-icon { width: 32px; }
+  .cmethod-val, .footer-copy { overflow-wrap: anywhere; }
+  .chat-widget { right: 14px; bottom: max(14px, env(safe-area-inset-bottom)); }
+  .chat-popup { width: min(330px, calc(100vw - 28px)); max-height: calc(100dvh - 100px); overflow-y: auto; }
+  .footer-top { gap: 22px; margin-bottom: 30px; }
+  .footer-bottom { align-items: flex-start; }
+}
+
+@media (max-width: 380px) {
+  .nav-menu-toggle > span:last-child { display: none; }
+  .logo-name { font-size: 14px; }
+  .logo { gap: 6px; }
+  .btn-nav-apply { padding: 8px; }
+  .hero-cta-row > a { width: 100%; }
+  .qa-grid { grid-template-columns: minmax(0, 1fr); }
+  .calc-result-grid { grid-template-columns: minmax(0, 1fr); }
+}

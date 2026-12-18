@@ -20,13 +20,13 @@ export default function SiteNavigation() {
       links.classList.toggle('is-open', !isOpen);
     };
     const handleKeyDown = (event) => {
-      if (event.key === 'Escape') {
+      if (event.key === 'Escape' && menuButton.getAttribute('aria-expanded') === 'true') {
         closeMenu();
         menuButton.focus();
       }
     };
     const handleResize = () => {
-      if (window.innerWidth > 900) closeMenu();
+      if (window.innerWidth > 1100) closeMenu();
     };
 
     menuButton.addEventListener('click', toggleMenu);

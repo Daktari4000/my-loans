@@ -28,11 +28,10 @@ html{font-size:15px;}
   opacity:0;
   transform:translateY(10px) scale(.992);
   animation:homepageReveal 1.05s cubic-bezier(.2,.75,.25,1) forwards;
-  will-change:opacity,transform;
 }
 @keyframes homepageReveal{
   0%{opacity:0;transform:translateY(10px) scale(.992);}
-  100%{opacity:1;transform:translateY(0) scale(1);}
+  100%{opacity:1;transform:none;}
 }
 ::-webkit-scrollbar{width:3px;}
 ::-webkit-scrollbar-track{background:var(--ink);}
