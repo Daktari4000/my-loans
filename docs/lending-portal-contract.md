@@ -1,46 +1,51 @@
-# Lending portal integration contract
+# Lending HTTP routes
 
-## Implemented business components
+The lending route module contains HTTP adapters for the existing business
+operations. The application factory accepts host-supplied borrower and staff
+context dependencies and an optional transaction factory. The default
+application currently registers pricing and health only. Lending routes are
+registered by the factory when the host supplies both context dependencies.
 
-The browser now prepares application, offer acceptance, support and review
-actions using the same-origin action client. Successful actions refresh the
-corresponding dashboard. Failed requests leave the form in place and show an
-error. A retry of the same action retains its request key.
+## Route coverage
 
-`app.lending_portal.LendingPortal` provides transport-independent business
-operations over a `LendingStore` transaction. Application details are retained
-with the application and appear in the admin projection. The client and
-business operations are prepared for the following handoff.
+All paths below are relative to the configured API prefix.
 
-| Browser action | Expected application-server path | Business operation |
+| Method | Path | Business operation |
 | --- | --- | --- |
-| Submit application | `POST /api/v1/applications` | `submit_application` |
-| Accept offer | `POST /api/v1/offers/{id}/accept` | `accept_offer` |
-| Review application | `POST /api/v1/admin/applications/{id}/review` | `review_application` |
-| Issue offer | `POST /api/v1/admin/applications/{id}/offer` | `issue_offer` |
-| Open support ticket | `POST /api/v1/support/tickets` | `create_support_ticket` |
+| GET | /portal/overview | Borrower overview |
+| GET | /accounts/me | Borrower profile |
+| GET | /applications | Borrower applications |
+| POST | /applications | Submit an application |
+| GET | /applications/{id}/events | Application timeline |
+| GET | /offers | Borrower offers |
+| POST | /offers/{id}/accept | Accept an offer using the host-supplied operation |
+| GET | /loans | Borrower loans |
+| GET | /loans/{id}/schedule | Repayment schedule |
+| GET | /loans/{id}/statement | Loan statement |
+| GET | /payments | Recorded payments |
+| GET | /support/tickets | Borrower support tickets |
+| POST | /support/tickets | Create a support ticket |
+| GET | /notifications | Recorded notifications |
+| GET | /admin/{resource} | Implemented admin projections |
+| POST | /admin/applications/{id}/review | Record a review decision |
+| POST | /admin/applications/{id}/offer | Issue an offer |
+| POST | /admin/support/tickets/{id}/status | Update a ticket |
 
-The application server must supply the established borrower context and
-transaction boundary to these operations. The browser does not supply a
-borrower identifier. The current HTTP entry point does not register these
-routes. The action response must contain an `id`, either directly or in
-`data`. The application response also includes `application_reference` and
-`status`. The `Idempotency-Key` header carries the request key.
+Mutating operations take an Idempotency-Key header. The host supplies the
+borrower context, including an offer-acceptance operation, and the staff
+context dependency. The route adapter does not implement these dependencies.
 
-## Database dependency
+Admin projections currently cover overview, borrowers, applications,
+approvals, offers, loans, repayments, payments, ledger, products, support
+and notifications. Other dashboard sections have no implemented projection.
 
-The application-details increment is prepared locally as
-`supabase/proposals/202612180003_application_details.sql`, following the
-pricing and lending proposals. It adds the application-details column used by
-the updated repository. These proposals are outside the tracked migrations
-directory. None was executed in this work.
+## Verification
 
-## Verification scope
+The HTTP workflow tests use an isolated synthetic SQLite database and test
+context dependencies. They cover submission, repeat submission, review,
+offer issuance and acceptance, shared dashboard reads, and support updates.
+The tests do not establish that a deployed host or the remote database is
+configured for these operations.
 
-The synthetic integration suite exercises the business handoff, details
-round-trip, review, offer acceptance and support status. The production
-PostgreSQL schema and browser-to-server actions remain unverified until the
-separate application-server and database deployment are available.
-
-The proposed fee-refund policy remains subject to business approval. No
-payment initiation, refund transfer or M-Pesa confirmation was added.
+The local application-details migration proposal remains unapplied. No
+payment-provider actions or remote database changes are part of this work.
