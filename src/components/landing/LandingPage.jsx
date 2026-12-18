@@ -33,8 +33,8 @@ export default function LandingPage() {
     <>
       <SiteNavigation />
       <HomeSection />
-      <QuickActionsSection />
       <LoansSection />
+      <QuickActionsSection />
       <CalculatorSection />
       <ApplySection />
       <ImpactSection />
