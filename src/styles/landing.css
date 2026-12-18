@@ -78,6 +78,33 @@ body{
 .application-form-message{max-width:760px;margin:0 auto 18px;padding:14px 18px;border-radius:10px;font-size:13px;}
 .application-form-message.error{color:#ffb4b4;background:rgba(224,85,85,.1);border:1px solid rgba(224,85,85,.25);}
 .application-form-message.success{color:var(--em-200);background:rgba(26,140,90,.1);border:1px solid rgba(26,140,90,.25);}
+.application-account{max-width:920px;margin:0 auto;background:var(--surface);border:1px solid var(--border);border-radius:18px;overflow:hidden;}
+.application-account-head{padding:30px 34px;border-bottom:1px solid var(--border);}
+.application-account-head h2{font-family:var(--display);font-size:clamp(24px,4vw,32px);color:var(--t-primary);margin:14px 0 5px;}
+.application-account-head>p,.application-account-card>p{font-size:13px;line-height:1.65;color:var(--t-muted);}
+.application-account-status{display:inline-flex;align-items:center;gap:8px;color:var(--em-200);font-size:12px;font-weight:600;}
+.application-account-status>span{width:8px;height:8px;border-radius:50%;background:var(--em-400);}
+.application-account-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;padding:22px 34px;}
+.application-account-card{min-width:0;padding:20px;background:var(--panel);border:1px solid var(--border);border-radius:12px;}
+.account-card-label{display:block;margin-bottom:12px;color:var(--t-muted);font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;}
+.application-fee-card>strong{display:block;margin-bottom:10px;color:var(--gold-200);font-size:clamp(24px,4vw,32px);}
+.application-payment-button{margin:16px 0 4px;border:0;cursor:pointer;}
+.application-payment-message,.application-payment-note,.application-preview-note{font-size:12px;line-height:1.6;color:var(--t-muted);}
+.application-payment-message{margin:12px 0 0;padding:11px 12px;border-radius:8px;color:var(--gold-200);background:rgba(201,168,76,.08);border:1px solid rgba(201,168,76,.2);}
+.application-payment-note{margin-top:12px;}
+.application-details{display:grid;gap:12px;margin:0;}
+.application-details>div{display:flex;justify-content:space-between;gap:14px;font-size:12px;}
+.application-details dt{color:var(--t-muted);}
+.application-details dd{margin:0;color:var(--t-primary);text-align:right;overflow-wrap:anywhere;}
+.application-progress{list-style:none;margin:0;padding:8px 34px 18px;}
+.application-progress li{position:relative;display:flex;align-items:flex-start;gap:14px;padding:0 0 22px;color:var(--t-muted);}
+.application-progress li:not(:last-child)::after{position:absolute;top:34px;left:16px;width:1px;height:calc(100% - 32px);background:var(--border-md);content:'';}
+.progress-marker{z-index:1;display:grid;place-items:center;flex:0 0 34px;width:34px;height:34px;border:1px solid var(--border-md);border-radius:50%;font-size:12px;font-weight:700;background:var(--surface);}
+.application-progress li.is-complete .progress-marker{color:var(--ink);background:var(--em-400);border-color:var(--em-400);}
+.application-progress li.is-current .progress-marker{color:var(--ink);background:var(--gold);border-color:var(--gold);}
+.application-progress strong{display:block;padding-top:2px;color:var(--t-primary);font-size:13px;}
+.application-progress p{margin-top:3px;font-size:12px;line-height:1.5;color:var(--t-muted);}
+.application-preview-note{margin:0;padding:16px 34px 22px;border-top:1px solid var(--border);}
 .application-start-wrap{display:flex;justify-content:center;padding-top:34px;}
 .application-start-wrap .btn-primary{text-decoration:none;}
 .btn-prev:disabled,.btn-next:disabled{opacity:.58;cursor:not-allowed;transform:none;box-shadow:none;}
@@ -1339,6 +1366,11 @@ footer{background:var(--surface);border-top:1px solid var(--border);padding:64px
   .loan-modal-header,.loan-modal-body{padding-left:20px;padding-right:20px;}
 }
 @media(max-width:600px){
+  .application-account-head{padding:22px 18px;}
+  .application-account-grid{grid-template-columns:1fr;padding:16px 18px;}
+  .application-progress{padding:8px 18px 14px;}
+  .application-preview-note{padding:14px 18px 18px;}
+  .application-account-card{padding:17px;}
   .nav-inner{padding:0 16px;gap:8px;}
   .logo{gap:9px;}
   .logo-emblem{width:36px;height:36px;}
