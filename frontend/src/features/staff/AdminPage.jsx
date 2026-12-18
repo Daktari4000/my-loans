@@ -83,7 +83,7 @@ const QUEUES = [
 function Brand() {
   return (
     <div className="brand">
-      <div className="brand-mark">H</div>
+      <div className="brand-mark"><img src="/assets/hustler-loans-h-emblem.png" alt="" width="40" height="40" /></div>
       <div className="brand-copy">
         <strong>Hustler Loans</strong>
         <span>KENYA · ADMIN PORTAL</span>
@@ -345,7 +345,7 @@ button{cursor:pointer}
 .sidebar{position:fixed;z-index:30;inset:0 auto 0 0;width:276px;background:var(--deep);border-right:1px solid var(--border);display:flex;flex-direction:column;padding:25px 17px 16px;overflow-y:auto}
 .sidebar-brand-row{display:flex;align-items:center;justify-content:space-between;padding:0 8px 29px}
 .brand{display:flex;align-items:center;gap:12px;min-width:0}
-.brand-mark{width:40px;height:40px;flex:none;border-radius:10px;background:linear-gradient(135deg,var(--gold-700),var(--gold),var(--gold-200));display:grid;place-items:center;color:var(--ink);font:700 21px var(--display);box-shadow:0 4px 16px rgba(201,168,76,.25)}
+.brand-mark img{display:block;width:100%;height:100%;object-fit:contain}.brand-mark{width:40px;height:40px;flex:none;border-radius:10px;background:linear-gradient(135deg,var(--gold-700),var(--gold),var(--gold-200));display:grid;place-items:center;color:var(--ink);font:700 21px var(--display);box-shadow:0 4px 16px rgba(201,168,76,.25)}
 .brand-copy{display:flex;flex-direction:column;gap:3px}
 .brand-copy strong{font:600 17px var(--display);letter-spacing:-.2px;color:var(--text)}
 .brand-copy span{font-size:9px;font-weight:700;letter-spacing:1.8px;color:var(--gold)}
