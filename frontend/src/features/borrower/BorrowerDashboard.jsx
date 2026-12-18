@@ -189,7 +189,7 @@ export default function BorrowerDashboardPage() {
         <footer className="footer">© {new Date().getFullYear()} Hustler Loans · Borrower portal</footer>
       </main>
       {mobileNav && <button className="scrim" aria-label="Close menu" onClick={()=>setMobileNav(false)}/>}
-      
+
     </div>
   );
 }
