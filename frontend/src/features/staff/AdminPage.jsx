@@ -1,7 +1,8 @@
  "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { useAdminView } from "../../hooks/useAdminView.js";
+import { createLendingActionClient } from "../../services/api/lendingActions.js";
 import { adminColumns } from "../../services/api/adminViews.js";
 
 /**
@@ -259,12 +260,25 @@ function Dashboard({ view }) {
   </>;
 }
 
-function GenericWorkspace({ pageId, view, offset, setOffset }) {
+function GenericWorkspace({ pageId, view, offset, setOffset, onAction, actionBusy, actionMessage }) {
   const title = PAGE_TITLES[pageId] || "Dashboard";
   const columns = adminColumns[pageId] || [["Metric", "key"], ["Value", "value"]];
   const rows = Array.isArray(view.data) ? view.data :
     view.data && typeof view.data === "object" ?
       Object.entries(view.data).map(([key, value]) => ({ key, value })) : [];
+  const reviewPage = pageId === "applications" || pageId === "approvals";
+  function actions(row) {
+    if (!reviewPage) return null;
+    const choices = row.status === "SUBMITTED" || row.status === "MORE_INFORMATION_REQUIRED"
+      ? [["Start review", "UNDER_REVIEW"]]
+      : row.status === "UNDER_REVIEW"
+        ? [["Issue offer", "OFFER"], ["Request information", "MORE_INFORMATION_REQUIRED"], ["Decline", "DECLINED"]]
+        : [];
+    return <div className="table-actions">{choices.map(([label, decision]) =>
+      <button key={decision} className="button-secondary" disabled={actionBusy}
+        onClick={() => onAction(row.id, decision, label)}>{label}</button>
+    )}</div>;
+  }
   return <>
     <div className="welcome-row"><div><div className="eyebrow">ADMIN WORKSPACE</div>
       <h1>{title}</h1><p className="page-description">Review the latest records for this workspace.</p></div></div>
@@ -277,10 +291,13 @@ function GenericWorkspace({ pageId, view, offset, setOffset }) {
         {view.loading && <p role="status">Loading records…</p>}
         {view.error && <p role="status">{view.error}</p>}</div></div>
       <div className="table-scroll"><table>
-        <thead><tr>{columns.map(([label]) => <th key={label}>{label}</th>)}</tr></thead>
+        <thead><tr>{columns.map(([label]) => <th key={label}>{label}</th>)}{reviewPage && <th>Review actions</th>}</tr></thead>
         <tbody>{rows.length ? rows.map((row, index) => <tr key={row.id || row.account_id || index}>
           {columns.map(([label, key]) => <td key={label} style={{ padding: "12px 15px" }}>{display(row[key])}</td>)}
-        </tr>) : <tr><td colSpan={columns.length}><div className="table-empty">
+          {reviewPage && <td>{actions(row)}{row.details && Object.keys(row.details).length > 0 &&
+            <details><summary>Application details</summary>{Object.entries(row.details).map(([key, value]) =>
+              <p key={key}>{key.replaceAll("_", " ")} · {display(value)}</p>)}</details>}</td>}
+        </tr>) : <tr><td colSpan={columns.length + (reviewPage ? 1 : 0)}><div className="table-empty">
           <strong>{view.loading ? "Loading…" : view.error ? "Data unavailable" : "No records available"}</strong>
         </div></td></tr>}</tbody>
       </table></div>
@@ -289,7 +306,7 @@ function GenericWorkspace({ pageId, view, offset, setOffset }) {
         <button className="button-secondary" disabled={rows.length < 50} onClick={() => setOffset(offset + 50)}>Next</button>
       </div>}
     </section>
-    <div className="disclaimer"><span>ⓘ</span> This view is read-only. Administrative actions are unavailable in this preview.</div>
+    {actionMessage && <p className="disclaimer" role="status">{actionMessage}</p>}
   </>;
 }
 
@@ -298,7 +315,23 @@ export default function AdminPage() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [offset, setOffset] = useState(0);
-  const view = useAdminView(active, active === "dashboard" ? "" : search, offset);
+  const [revision, setRevision] = useState(0);
+  const [actionBusy, setActionBusy] = useState(false);
+  const [actionMessage, setActionMessage] = useState("");
+  const postAction = useRef(createLendingActionClient());
+  const view = useAdminView(active, active === "dashboard" ? "" : search, offset, revision);
+  async function reviewApplication(id, decision, label) {
+    if (actionBusy || !window.confirm(label + " for this application?")) return;
+    setActionBusy(true); setActionMessage("");
+    try {
+      const path = "/admin/applications/" + encodeURIComponent(id);
+      await postAction.current(path + (decision === "OFFER" ? "/offer" : "/review"),
+        decision === "OFFER" ? {} : { decision });
+      setActionMessage(label + " recorded.");
+      setRevision(value => value + 1);
+    } catch (error) { setActionMessage(error.message); }
+    finally { setActionBusy(false); }
+  }
   const [openGroups, setOpenGroups] = useState(
     Object.fromEntries(NAV_GROUPS.map((group) => [group.label, true]))
   );
@@ -313,7 +346,7 @@ export default function AdminPage() {
       <style>{styles}</style>
       <Sidebar
         active={active}
-        onNavigate={(page) => { setActive(page); setSearch(""); setOffset(0); }}
+        onNavigate={(page) => { setActive(page); setSearch(""); setOffset(0); setActionMessage(""); }}
         openGroups={openGroups}
         onToggleGroup={toggleGroup}
         mobileOpen={mobileOpen}
@@ -322,7 +355,8 @@ export default function AdminPage() {
       <main className="main-area">
         <Header title={title} onMenu={() => setMobileOpen(true)} search={search} setSearch={(value) => { setSearch(value); setOffset(0); }} />
         <div className="content-area">
-          {active === "dashboard" ? <Dashboard view={view} /> : <GenericWorkspace pageId={active} view={view} offset={offset} setOffset={setOffset} />}
+          {active === "dashboard" ? <Dashboard view={view} /> : <GenericWorkspace pageId={active} view={view} offset={offset} setOffset={setOffset}
+            onAction={reviewApplication} actionBusy={actionBusy} actionMessage={actionMessage} />}
         </div>
         <footer className="admin-footer">
           <span>© {new Date().getFullYear()} Hustler Loans · Nyota Financial Services Ltd.</span>

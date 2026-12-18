@@ -1,6 +1,7 @@
 """Dashboard projections over the shared lending records."""
 
 from datetime import date, datetime, timedelta, timezone
+import json
 
 from app.database.repositories import major
 
@@ -22,7 +23,7 @@ class LendingViews:
 
     def applications(self, borrower_id=None):
         sql = (
-            "SELECT a.id, a.status, a.submitted_at, q.principal_minor, q.term_months, b.display_name "
+            "SELECT a.id, a.status, a.submitted_at, q.principal_minor, q.term_months, b.display_name, a.application_details "
             "FROM public.loan_applications a JOIN public.application_quotes q ON q.application_id = a.id "
             "JOIN public.borrower_profiles b ON b.id = a.borrower_id "
         )
@@ -32,7 +33,8 @@ class LendingViews:
             values = (borrower_id,)
         rows = self.store.execute(sql + "ORDER BY a.created_at DESC, a.id", values).fetchall()
         return [dict(id=str(r[0]), application_reference=str(r[0]), status=r[1], submitted_at=str(r[2]),
-                     requested_amount=amount(r[3]), requested_term_months=r[4], full_name=r[5]) for r in rows]
+                     requested_amount=amount(r[3]), requested_term_months=r[4], full_name=r[5],
+                     details=json.loads(r[6]) if isinstance(r[6], str) else r[6]) for r in rows]
 
     def events(self, borrower_id, application_id):
         rows = self.store.execute(

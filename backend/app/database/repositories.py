@@ -10,6 +10,7 @@ import json
 from uuid import uuid4
 
 from app.applications.state import validate_transition
+from app.applications.details import application_details
 from app.applications.service import prepare_application
 from app.ledger.service import LedgerEntry, validate_balanced
 from app.loans.service import Instalment
@@ -106,8 +107,9 @@ class LendingStore:
             (identifier(), application_id, target),
         )
 
-    def submit_application(self, borrower_id, amount, *, key, version="initial-2026"):
+    def submit_application(self, borrower_id, amount, *, key, version="initial-2026", details=None):
         quote = quote_package(amount)
+        details = application_details({} if details is None else details)
         application_id = identifier()
         def action():
             self.one("SELECT id FROM public.borrower_profiles WHERE id = %s", (borrower_id,))
@@ -120,8 +122,8 @@ class LendingStore:
             if tuple(rule) != (minor(quote.withdrawal_fee), 160, "separate"):
                 raise ValueError("Approved pricing differs from the implemented calculation")
             self.execute(
-                "INSERT INTO public.loan_applications (id, borrower_id) VALUES (%s, %s)",
-                (application_id, borrower_id),
+                "INSERT INTO public.loan_applications (id, borrower_id, application_details) VALUES (%s, %s, %s::jsonb)",
+                (application_id, borrower_id, json.dumps(details)),
             )
             self.execute(
                 "INSERT INTO public.application_quotes (id, application_id, version_code, principal_minor, "
@@ -131,7 +133,13 @@ class LendingStore:
             )
             self.transition(application_id, "SUBMITTED")
             self.execute("UPDATE public.loan_applications SET submitted_at = now() WHERE id = %s", (application_id,))
-        return self.once(key, "submit_application", [str(borrower_id), amount, version], application_id, action)
+        result = self.once(key, "submit_application", [str(borrower_id), amount, version], application_id, action)
+        stored, = self.one("SELECT application_details FROM public.loan_applications WHERE id = %s", (result,))
+        if isinstance(stored, str):
+            stored = json.loads(stored)
+        if stored != details:
+            raise ValueError("Request key already used for different application details")
+        return result
 
     def start_review(self, application_id, *, key):
         return self.once(key, "start_review", [str(application_id)], str(application_id),

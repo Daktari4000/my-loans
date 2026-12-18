@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { getAdminView } from '../services/api/adminViews.js';
 
-export function useAdminView(page, search = '', offset = 0) {
+export function useAdminView(page, search = '', offset = 0, revision = 0) {
   const [state, setState] = useState({ loading: true, data: null, meta: {}, error: '' });
   useEffect(() => {
     const controller = new AbortController();
@@ -14,6 +14,6 @@ export function useAdminView(page, search = '', offset = 0) {
         });
     }, search ? 250 : 0);
     return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [page, search, offset]);
+  }, [page, search, offset, revision]);
   return state;
 }

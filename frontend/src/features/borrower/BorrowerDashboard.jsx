@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { getBorrowerView } from '../../services/api/borrowerViews.js';
+import { createLendingActionClient } from '../../services/api/lendingActions.js';
 import './borrower.css';
 
 const NAV = [
@@ -75,7 +76,8 @@ export default function BorrowerDashboardPage() {
   const [repayAmount, setRepayAmount] = useState("");
   const [ticketSubject, setTicketSubject] = useState("");
   const [ticketMessage, setTicketMessage] = useState("");
-  const busy = true;
+  const postAction = useRef(createLendingActionClient());
+  const [actionBusy, setActionBusy] = useState(false);
   const loans = overview?.loans || [];
   const latestApplication = overview?.latest_application || null;
   const selectedApplication = useMemo(() => applications.find(a => a.id === selectedTracking), [applications, selectedTracking]);
@@ -99,6 +101,37 @@ export default function BorrowerDashboardPage() {
   }
 
   useEffect(() => { refresh(); }, []);
+
+  async function runAction(path, payload, message) {
+    if (actionBusy) return false;
+    setActionBusy(true); setError(''); setNotice('');
+    try {
+      await postAction.current(path, payload);
+      await refresh();
+      setNotice(message);
+      return true;
+    } catch (error) {
+      setError(error.message);
+      return false;
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
+  async function acceptOffer(offer) {
+    if (!window.confirm('Accept the offer for ' + money(offer.principal)
+      + ' with total repayment ' + money(offer.total_repayment) + '?')) return;
+    await runAction('/offers/' + encodeURIComponent(offer.offer_id) + '/accept', {}, 'Offer acceptance recorded.');
+  }
+
+  async function submitTicket(event) {
+    event.preventDefault();
+    if (!ticketSubject.trim() || !ticketMessage.trim()) return;
+    const saved = await runAction('/support/tickets', {
+      subject: ticketSubject.trim(), message: ticketMessage.trim(),
+    }, 'Support request recorded.');
+    if (saved) { setTicketSubject(''); setTicketMessage(''); }
+  }
 
   async function trackApplication(app) {
     setSelectedTracking(app.id); setTrackingEvents([]); setError("");
@@ -168,7 +201,7 @@ export default function BorrowerDashboardPage() {
 
           {active === "applications" && <><div className="page-heading"><div><p className="eyebrow">APPLICATION HISTORY</p><h1>My applications</h1><p className="muted">Track every application submitted using your account.</p></div></div><section className="panel"><Table columns={["Application reference", "Requested amount", "Term", "Submitted", "Status", ""]} rows={applications} renderRow={a => <tr key={a.id}><td><b>{a.application_reference}</b></td><td>{money(a.requested_amount)}</td><td>{a.requested_term_months} months</td><td>{date(a.submitted_at)}</td><td><Badge>{a.status}</Badge></td><td><button className="text-button" onClick={() => { setActive("tracking"); trackApplication(a); }}>Track →</button></td></tr>}/></section></>}
 
-          {active === "offers" && <><div className="page-heading"><div><p className="eyebrow">YOUR LOAN OFFERS</p><h1>Loan offers</h1><p className="muted">Review all terms carefully before accepting an offer.</p></div></div><section className="panel"><Table columns={["Application", "Principal", "Interest", "Fee", "Total repayment", "Expires", "Status", ""]} rows={offers} renderRow={o => <tr key={o.offer_id}><td>{o.application_reference}</td><td>{money(o.principal)}</td><td>{money(o.interest_amount)}</td><td>{money(o.fee_amount)}</td><td><b>{money(o.total_repayment)}</b></td><td>{date(o.expires_at)}</td><td><Badge>{o.offer_status}</Badge></td><td>{o.offer_status === "PENDING" ? <button className="primary small" disabled title="Offer acceptance is unavailable in this preview">Accept</button> : "—"}</td></tr>}/></section></>}
+          {active === "offers" && <><div className="page-heading"><div><p className="eyebrow">YOUR LOAN OFFERS</p><h1>Loan offers</h1><p className="muted">Review all terms carefully before accepting an offer.</p></div></div><section className="panel"><Table columns={["Application", "Principal", "Interest", "Fee", "Total repayment", "Expires", "Status", ""]} rows={offers} renderRow={o => <tr key={o.offer_id}><td>{o.application_reference}</td><td>{money(o.principal)}</td><td>{money(o.interest_amount)}</td><td>{money(o.fee_amount)}</td><td><b>{money(o.total_repayment)}</b></td><td>{date(o.expires_at)}</td><td><Badge>{o.offer_status}</Badge></td><td>{o.offer_status === "PENDING" ? <button className="primary small" disabled={actionBusy} onClick={() => acceptOffer(o)}>Accept</button> : "—"}</td></tr>}/></section></>}
 
           {active === "loans" && <><div className="page-heading"><div><p className="eyebrow">LOAN PORTFOLIO</p><h1>My loans</h1><p className="muted">Your loan reference is also your public tracking ID.</p></div></div><div className="loan-grid">{loans.map(l => <article className="panel loan-card" key={l.id}><div className="panel-head"><div><small>LOAN ID / TRACKING NUMBER</small><h2>{l.loan_reference}</h2></div><Badge>{l.status}</Badge></div><strong className="big-money">{money(Number(l.outstanding_principal || 0) + Number(l.outstanding_interest || 0))}</strong><p className="muted">Outstanding balance</p><div className="loan-facts"><span>Principal<b>{money(l.principal)}</b></span><span>Maturity<b>{date(l.maturity_date)}</b></span></div><button className="secondary" onClick={() => { setActive("tracking"); setSelectedTracking(l.id); }}>◎ Track this loan</button></article>)}</div>{!loans.length && <section className="panel"><Empty>No loans have been issued to your account yet.</Empty></section>}</>}
 
@@ -184,7 +217,7 @@ export default function BorrowerDashboardPage() {
 
           {active === "profile" && <><div className="page-heading"><div><p className="eyebrow">PERSONAL ACCOUNT</p><h1>My profile</h1><p className="muted">Your registered borrower account details.</p></div></div><section className="panel profile-grid">{Object.entries(profile || {}).filter(([k,v])=>!k.toLowerCase().includes("pin") && !k.toLowerCase().includes("hash") && v !== null && typeof v !== "object").map(([k,v])=><div key={k}><small>{k.replaceAll("_"," ").toUpperCase()}</small><b>{String(v)}</b></div>)}<p className="muted">Account updates are unavailable in this preview.</p></section></>}
 
-          {active === "support" && <><div className="page-heading"><div><p className="eyebrow">WE ARE HERE TO HELP</p><h1>Help & support</h1><p className="muted">Submit a support request and review your existing tickets.</p></div></div><section className="panel"><form className="support-form" onSubmit={e => e.preventDefault()}><label>Subject<input required value={ticketSubject} onChange={e=>setTicketSubject(e.target.value)} maxLength={160}/></label><label>How can we help?<textarea required rows={4} value={ticketMessage} onChange={e=>setTicketMessage(e.target.value)} maxLength={4000}/></label><button className="primary" disabled title="Support submission is unavailable in this preview">Submit support request</button></form></section><section className="panel"><h2>Your support tickets</h2><Table columns={["Ticket", "Subject", "Status", "Created"]} rows={tickets} renderRow={t=><tr key={t.id}><td>{t.ticket_reference || t.id}</td><td>{t.subject}</td><td><Badge>{t.status}</Badge></td><td>{date(t.created_at)}</td></tr>}/></section></>}
+          {active === "support" && <><div className="page-heading"><div><p className="eyebrow">WE ARE HERE TO HELP</p><h1>Help & support</h1><p className="muted">Submit a support request and review your existing tickets.</p></div></div><section className="panel"><form className="support-form" onSubmit={submitTicket}><label>Subject<input required value={ticketSubject} onChange={e=>setTicketSubject(e.target.value)} maxLength={160}/></label><label>How can we help?<textarea required rows={4} value={ticketMessage} onChange={e=>setTicketMessage(e.target.value)} maxLength={4000}/></label><button className="primary" type="submit" disabled={actionBusy}>{actionBusy ? 'Submitting…' : 'Submit support request'}</button></form></section><section className="panel"><h2>Your support tickets</h2><Table columns={["Ticket", "Subject", "Status", "Created"]} rows={tickets} renderRow={t=><tr key={t.id}><td>{t.ticket_reference || t.id}</td><td>{t.subject}</td><td><Badge>{t.status}</Badge></td><td>{date(t.created_at)}</td></tr>}/></section></>}
         </section>
         <footer className="footer">© {new Date().getFullYear()} Hustler Loans · Borrower portal</footer>
       </main>

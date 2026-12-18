@@ -1,22 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import HtmlMarkup from './HtmlMarkup.jsx';
 import { getLoanQuote } from '../services/api/pricing.js';
+import { createLendingActionClient } from '../services/api/lendingActions.js';
 import { applicationWizardMarkup } from '../markup/application.js';
 
 function formatShillings(amount) {
   return `KSh ${Number(amount).toLocaleString('en-KE')}`;
 }
 
-function maskPhoneNumber(value) {
-  const digits = String(value).replace(/\D/g, '');
-  return digits.length > 3 ? `•••• ••• ${digits.slice(-3)}` : 'Not provided';
-}
-
 export default function ApplicationPage({ amount, fee }) {
   const wizardRef = useRef(null);
   const [error, setError] = useState('');
   const [submittedApplication, setSubmittedApplication] = useState(null);
-  const [paymentMessage, setPaymentMessage] = useState('');
+  const postAction = useRef(createLendingActionClient());
 
   useEffect(() => {
     const wizard = wizardRef.current?.querySelector('.wizard-wrap');
@@ -131,13 +127,39 @@ export default function ApplicationPage({ amount, fee }) {
     }
 
     const handlePrevious = () => showStep(currentStep - 1);
-    const handleNext = () => {
-      if (!validateStep()) return;
+    let submitting = false;
+    const handleNext = async () => {
+      if (submitting || !validateStep()) return;
       if (currentStep < 6) {
         showStep(currentStep + 1);
         return;
       }
-      setError('Application submission is unavailable while the application service is being connected. Your details remain on this page.');
+      const fields = (step) => [...wizard.querySelectorAll(
+        '.wiz-step-panel[data-panel="' + step + '"] select, .wiz-step-panel[data-panel="' + step + '"] input, .wiz-step-panel[data-panel="' + step + '"] textarea'
+      )];
+      const loan = fields(2);
+      const business = fields(3);
+      const payment = fields(5);
+      const value = (field) => field?.value.trim() || '';
+      const details = {
+        product: value(loan[0]), purpose: value(loan[3]), description: value(loan[4]),
+        business_type: value(business[0]), county: value(business[1]),
+        years_in_business: value(business[2]), monthly_income: value(business[3]),
+        business_registration: value(business[4]), business_bank: value(business[5]),
+        repayment_method: value(payment[2]),
+      };
+      submitting = true;
+      if (nextButton) { nextButton.disabled = true; nextButton.textContent = 'Submitting…'; }
+      setError('');
+      try {
+        const result = await postAction.current('/applications', { amount: Number(value(loan[1])), details });
+        setSubmittedApplication(result);
+      } catch (error) {
+        setError(error.message);
+      } finally {
+        submitting = false;
+        if (nextButton) { nextButton.disabled = false; nextButton.textContent = 'Submit Application'; }
+      }
     };
 
     previousButton?.addEventListener('click', handlePrevious);
@@ -162,42 +184,12 @@ export default function ApplicationPage({ amount, fee }) {
       {submittedApplication ? (
         <section className="application-account" aria-labelledby="application-account-title">
           <header className="application-account-head">
-            <span className="application-account-status"><span aria-hidden="true" /> Application submitted</span>
-            <h2 id="application-account-title">Your loan account</h2>
-            <p>Review your withdrawal fee and follow your application progress here.</p>
+            <span className="application-account-status">Application recorded</span>
+            <h2 id="application-account-title">Your application</h2>
+            <p>Reference {submittedApplication.application_reference || submittedApplication.id}</p>
+            <p>Status {String(submittedApplication.status || 'SUBMITTED').replaceAll('_', ' ')}</p>
           </header>
-
-          <div className="application-account-grid">
-            <div className="application-account-card application-fee-card">
-              <span className="account-card-label">Withdrawal fee</span>
-              <strong>{submittedApplication.withdrawalFee === null ? 'Fee confirmation required' : formatShillings(submittedApplication.withdrawalFee)}</strong>
-              <p>The fee is due after you submit your application. It is separate from the loan amount and will be requested through the official M-Pesa prompt when payment integration is connected.</p>
-              {submittedApplication.withdrawalFee !== null && <button className="btn-primary application-payment-button" type="button" onClick={() => setPaymentMessage('M-Pesa payment is not connected in this front-end preview. No payment has been made. The 72-hour processing period begins only after a verified payment callback.')}>Request M-Pesa payment prompt</button>}
-              {paymentMessage && <p className="application-payment-message" role="status">{paymentMessage}</p>}
-              <p className="application-payment-note">Never share your M-Pesa PIN. A verified payment confirmation is required before processing begins.</p>
-            </div>
-
-            <div className="application-account-card">
-              <span className="account-card-label">Application details</span>
-              <dl className="application-details">
-                <div><dt>Applicant</dt><dd>{submittedApplication.applicantName}</dd></div>
-                <div><dt>Loan product</dt><dd>{submittedApplication.product}</dd></div>
-                <div><dt>Requested amount</dt><dd>{formatShillings(submittedApplication.principal)}</dd></div>
-                <div><dt>Total cost including fee</dt><dd>{submittedApplication.totalCost === null ? 'Fee quote required' : formatShillings(submittedApplication.totalCost)}</dd></div>
-                <div><dt>Repayment period</dt><dd>{submittedApplication.term}</dd></div>
-                <div><dt>M-Pesa number</dt><dd>{maskPhoneNumber(submittedApplication.phone)}</dd></div>
-                <div><dt>Submitted</dt><dd>{submittedApplication.submittedAt.toLocaleString('en-KE')}</dd></div>
-              </dl>
-            </div>
-          </div>
-
-          <ol className="application-progress" aria-label="Application progress">
-            <li className="is-complete"><span className="progress-marker">1</span><div><strong>Application submitted</strong><p>Your application has been received in this preview.</p></div></li>
-            <li className="is-current"><span className="progress-marker">2</span><div><strong>Withdrawal fee payment</strong><p>Waiting for verified M-Pesa payment confirmation.</p></div></li>
-            <li><span className="progress-marker">3</span><div><strong>Application processing</strong><p>Up to 72 hours after payment confirmation.</p></div></li>
-            <li><span className="progress-marker">4</span><div><strong>Loan decision and disbursement</strong><p>We will update your account when the application is reviewed.</p></div></li>
-          </ol>
-          <p className="application-preview-note">This front-end preview does not create or save an account, submit application data, or process payments. Those functions require the secure account and M-Pesa callback backend.</p>
+          <p><a className="btn-primary" href="/dashboard/applications">View my applications</a></p>
         </section>
       ) : (
         <>

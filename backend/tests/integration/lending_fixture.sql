@@ -54,6 +54,7 @@ CREATE TABLE borrower_profiles (
 CREATE TABLE loan_applications (
     id uuid PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
     borrower_id uuid NOT NULL REFERENCES borrower_profiles(id),
+    application_details text NOT NULL DEFAULT '{}',
     status text NOT NULL DEFAULT 'DRAFT' CHECK (status IN (
         'DRAFT', 'SUBMITTED', 'UNDER_REVIEW', 'MORE_INFORMATION_REQUIRED',
         'OFFER_READY', 'OFFER_ACCEPTED', 'FEE_PAYMENT_PENDING', 'FEE_CONFIRMED',

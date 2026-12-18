@@ -8,6 +8,7 @@ import unittest
 
 from app.database.repositories import LendingStore
 from app.database.views import LendingViews
+from app.lending_portal import LendingPortal
 
 
 class TestCursor:
@@ -18,7 +19,7 @@ class TestCursor:
         # SQLite has no row-level FOR UPDATE syntax. Concurrency requires
         # separate PostgreSQL integration tests before deployment.
         sql = sql.replace(" FOR UPDATE OF l", "").replace(" FOR UPDATE", "")
-        self.cursor.execute(sql.replace("public.", "").replace("%s", "?"), values)
+        self.cursor.execute(sql.replace("public.", "").replace("::jsonb", "").replace("%s", "?"), values)
 
     @property
     def rowcount(self):
@@ -50,6 +51,33 @@ class LendingWorkflowTests(unittest.TestCase):
 
     def tearDown(self):
         self.db.close()
+
+    def test_portal_handoff_preserves_application_details(self):
+        portal = LendingPortal(self.store)
+        details = {"purpose": "Stock", "business_type": "Retail", "county": "Nairobi",
+                   "description": "Restock the shop"}
+        with self.db:
+            borrower = self.store.create_profile("TEST-PORTAL", "Example", "12345678", key="profile-portal")
+            application = portal.submit_application(borrower, 10000, details, key="submit-portal")
+            self.assertEqual(application, portal.submit_application(borrower, 10000, details, key="submit-portal"))
+        self.assertEqual(self.views.admin_view("applications")["data"][0]["details"], details)
+        with self.db:
+            portal.review_application(application["id"], "UNDER_REVIEW", key="review-portal")
+            offer = portal.issue_offer(application["id"], key="offer-portal")
+            portal.accept_offer(offer["id"], key="accept-portal")
+            ticket = portal.create_support_ticket(borrower, "Question", "Please help", key="support-portal")
+            portal.update_support_status(ticket["id"], "CLOSED", key="close-portal")
+        self.assertEqual(self.views.borrower_view(borrower, "applications")[0]["status"], "FEE_PAYMENT_PENDING")
+        self.assertEqual(self.views.borrower_view(borrower, "support")[0]["status"], "CLOSED")
+
+    def test_application_details_are_part_of_the_request(self):
+        with self.db:
+            borrower = self.store.create_profile("TEST-DETAILS", "Example", "12345678", key="profile-details")
+            self.store.submit_application(borrower, 1000, key="details-key", details={"county": "Nairobi"})
+        with self.assertRaises(ValueError), self.db:
+            self.store.submit_application(borrower, 1000, key="details-key", details={"county": "Kisumu"})
+        with self.assertRaises(ValueError), self.db:
+            self.store.submit_application(borrower, 1000, key="bad-details", details={"unknown": "value"})
 
     def test_full_lifecycle_and_dashboard_handoff(self):
         with self.db:
