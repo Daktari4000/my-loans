@@ -1,6 +1,12 @@
 import { useEffect, useRef } from 'react';
 import HtmlMarkup from '../HtmlMarkup.jsx';
 import { complianceMarkup } from '../../markup/compliance.js';
+import { privacyPolicyMarkup } from '../../markup/privacy-policy.js';
+
+const policyMarkup = complianceMarkup.replace(
+  /<div class="comp-section" id="comp-privacy">[\s\S]*?<\/div>/,
+  privacyPolicyMarkup,
+);
 
 const sections = {
   '': 'comp-intro',
@@ -69,5 +75,5 @@ export default function ComplianceSection() {
     }
   }
 
-  return <div ref={container} onClick={handleNavigation}><HtmlMarkup html={complianceMarkup} /></div>;
+  return <div ref={container} onClick={handleNavigation}><HtmlMarkup html={policyMarkup} /></div>;
 }
