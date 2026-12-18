@@ -3,6 +3,7 @@
 from fastapi import APIRouter, HTTPException
 
 from app.pricing.service import WITHDRAWAL_FEES, quote_package
+from app.pricing.cashflows import calculate_cash_flow
 
 router = APIRouter(prefix="/pricing", tags=["pricing"])
 
@@ -21,7 +22,15 @@ def get_quote(amount: int, months: int = 12):
         quote = quote_package(amount, months)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    refund_preview = calculate_cash_flow(quote, fee_treatment="refunded_on_disbursement")
     return {
+        "refund_preview": {
+            "status": "proposed",
+            "returned_fee": str(refund_preview.returned_fee),
+            "total_disbursed": str(refund_preview.total_disbursed),
+            "net_received_after_fee": str(refund_preview.net_received_after_fee),
+            "net_cost_of_credit": str(refund_preview.net_cost_of_credit),
+        },
         "principal": str(quote.principal),
         "months": quote.months,
         "monthly_rate": str(quote.monthly_rate),

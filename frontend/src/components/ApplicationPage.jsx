@@ -61,9 +61,9 @@ export default function ApplicationPage({ amount, fee }) {
         if (currentStep !== 6) return;
         show([
           applicant, product, formatShillings(quote.principal),
-          formatShillings(quote.withdrawal_fee),
+          formatShillings(quote.withdrawal_fee) + (quote.refund_preview ? ' · proposed return if charged' : ''),
           formatShillings(quote.principal) + ' to M-Pesa after approval',
-          quote.months + ' months', formatShillings(quote.total_outlay),
+          quote.months + ' months', formatShillings(quote.total_repayment),
           formatShillings(quote.instalments[0]), 'As shown in your loan agreement',
         ]);
       } catch (error) {

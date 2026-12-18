@@ -44,7 +44,11 @@ export default function CalculatorSection() {
         write('calcCost', money(quote.interest));
         write('calcPct', (Number(quote.monthly_rate) * quote.months * 100).toFixed(1) + '%');
         write('calcRate', '1.6% / mo');
-        setMessage('Withdrawal fee ' + money(quote.withdrawal_fee) + ' · Total including fee ' + money(quote.total_outlay));
+        const refund = quote.refund_preview;
+        setMessage(refund
+          ? 'Proposed full refund of a previously paid fee ' + money(refund.returned_fee)
+            + ' · Net credit cost after refund ' + money(refund.net_cost_of_credit)
+          : 'Withdrawal fee ' + money(quote.withdrawal_fee) + ' · Total including fee ' + money(quote.total_outlay));
       } catch (error) {
         if (error.name !== 'AbortError') setMessage('Pricing is unavailable. Please try again.');
       }

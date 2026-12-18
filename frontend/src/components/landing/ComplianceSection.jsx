@@ -15,6 +15,7 @@ const sections = {
   glossary: 'comp-glossary',
   terms: 'comp-terms',
   privacy: 'comp-privacy',
+  refunds: 'comp-refunds',
 };
 const slugs = Object.fromEntries(Object.entries(sections).map(([slug, id]) => [id, slug]));
 

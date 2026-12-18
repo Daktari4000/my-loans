@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from app.pricing.service import LoanQuote
+from app.pricing.refunds import calculate_full_fee_refund
 
 
 @dataclass(frozen=True)
@@ -31,7 +32,10 @@ def calculate_cash_flow(quote: LoanQuote, *, fee_treatment: str) -> BorrowerCash
     """
     if fee_treatment not in ("separate", "refunded_on_disbursement"):
         raise ValueError("Unsupported fee treatment")
-    returned_fee = quote.withdrawal_fee if fee_treatment == "refunded_on_disbursement" else Decimal("0.00")
+    returned_fee = (
+        calculate_full_fee_refund(fee_paid=quote.withdrawal_fee, fee_already_refunded=Decimal("0.00"))
+        if fee_treatment == "refunded_on_disbursement" else Decimal("0.00")
+    )
     total_disbursed = quote.principal + returned_fee
     return BorrowerCashFlow(
         fee_treatment=fee_treatment,
