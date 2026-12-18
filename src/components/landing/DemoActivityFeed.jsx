@@ -84,7 +84,7 @@ export default function DemoActivityFeed() {
       <div className="demo-activity-heading">
         <div>
           <div className="dash-fx-title">Recent Activity</div>
-          <span className="demo-activity-label">Illustrative entries</span>
+          <span className="demo-activity-label">Live feed</span>
         </div>
         <button type="button" className="demo-activity-toggle" onClick={() => setPaused(!paused)} aria-pressed={paused}>
           {paused ? 'Resume' : 'Pause'}

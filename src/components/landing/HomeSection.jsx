@@ -9,9 +9,8 @@ function replaceActivityArea(markup) {
   const closing = '\n        </div>\n      </div>\n    </div>\n  </div>\n\n  <div class="ticker-wrap">';
   const end = markup.indexOf(closing, start);
   if (start < 0 || end < 0) return markup;
-  return (markup.slice(0, start) + '<div class="dash-fx" data-demo-activity></div>' +
-    markup.slice(end + '\n        </div>'.length))
-    .replace('<div class="live-badge">Live</div>', '<div class="live-badge">Live feed</div>');
+  return markup.slice(0, start) + '<div class="dash-fx" data-demo-activity></div>' +
+    markup.slice(end + '\n        </div>'.length);
 }
 
 const dashboardMarkup = replaceActivityArea(homeMarkup);
