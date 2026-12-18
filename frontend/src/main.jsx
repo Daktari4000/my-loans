@@ -1,7 +1,14 @@
 import { createRoot } from 'react-dom/client';
-import App from './App.jsx';
-import './styles/landing.css';
-import './styles/loader.css';
-import './styles/responsive.css';
 
-createRoot(document.getElementById('root')).render(<App />);
+const root = createRoot(document.getElementById('root'));
+const isAdmin = /^\/admin\/?$/.test(window.location.pathname);
+
+if (isAdmin) {
+  import('./features/staff/AdminPage.jsx').then(({ default: AdminPage }) => {
+    root.render(<AdminPage />);
+  });
+} else {
+  import('./customer-entry.jsx').then(({ default: CustomerApp }) => {
+    root.render(<CustomerApp />);
+  });
+}
