@@ -2,4 +2,4 @@
 name = "hustler-loans-api"
 version = "0.1.0"
 requires-python = ">=3.11"
-dependencies = []
+dependencies = ["pydantic-settings>=2,<3"]
