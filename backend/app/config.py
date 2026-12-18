@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     api_prefix: str = '/api/v1'
     frontend_origin: str = 'http://localhost:3000'
 
+    database_url: str = ''
     supabase_url: str = ''
     supabase_publishable_key: str = ''
     supabase_secret_key: str = ''

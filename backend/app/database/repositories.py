@@ -1,1 +1,313 @@
-"""Placeholder for database repositories."""
+"""Transactional lending workflows. Callers supply an open transaction.
+
+These methods do not contact a payment provider or establish the identity of
+the caller. Confirmed payment methods are for trusted internal reconciliation.
+"""
+
+from datetime import date
+from decimal import Decimal
+import json
+from uuid import uuid4
+
+from app.applications.state import validate_transition
+from app.applications.service import prepare_application
+from app.ledger.service import LedgerEntry, validate_balanced
+from app.loans.service import Instalment
+from app.pricing.service import quote_package
+from app.repayments.service import InstalmentBalance, allocate_interest_first, money
+
+
+def identifier():
+    return str(uuid4())
+
+
+def minor(value):
+    return int(money(value) * 100)
+
+
+def major(value):
+    return Decimal(value) / 100
+
+
+class LendingStore:
+    """A transaction-scoped store. Use the transaction factory in connection.py."""
+
+    def __init__(self, connection):
+        self.connection = connection
+
+    def execute(self, sql, values=()):
+        cursor = self.connection.cursor()
+        cursor.execute(sql, values)
+        return cursor
+
+    def one(self, sql, values=()):
+        row = self.execute(sql, values).fetchone()
+        if row is None:
+            raise ValueError("Record not found")
+        return row
+
+    def once(self, key, operation, payload, result_id, action):
+        if not isinstance(key, str) or not key.strip() or len(key) > 200:
+            raise ValueError("A request key of at most 200 characters is required")
+        encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+        inserted = self.execute(
+            "INSERT INTO public.request_records (request_key, operation, payload, result_id) "
+            "VALUES (%s, %s, %s, %s) ON CONFLICT (request_key) DO NOTHING",
+            (key, operation, encoded, result_id),
+        ).rowcount
+        if not inserted:
+            old_operation, old_payload, old_result = self.one(
+                "SELECT operation, payload, result_id FROM public.request_records WHERE request_key = %s", (key,)
+            )
+            if (old_operation, old_payload) != (operation, encoded):
+                raise ValueError("Request key already used for a different operation")
+            return str(old_result)
+        action()
+        return result_id
+
+    def create_profile(self, account_reference, full_name, national_id_number, *, key):
+        if not account_reference.strip() or not full_name.strip():
+            raise ValueError("Account reference and name are required")
+        if not national_id_number.isascii() or not national_id_number.isdigit() or not 6 <= len(national_id_number) <= 10:
+            raise ValueError("National ID must contain 6 to 10 digits")
+        # The request record contains a digest-free reference to the profile only.
+        # Profile creation is naturally unique by account reference.
+        profile_id = identifier()
+        def action():
+            self.execute(
+                "INSERT INTO public.borrower_profiles (id, account_reference, display_name, national_id_number) "
+                "VALUES (%s, %s, %s, %s)", (profile_id, account_reference, full_name, national_id_number)
+            )
+        # Do not persist national ID or name in request payloads.
+        result = self.once(key, "create_profile", [account_reference], profile_id, action)
+        stored_name, stored_id = self.one(
+            "SELECT display_name, national_id_number FROM public.borrower_profiles WHERE id = %s", (result,)
+        )
+        if (stored_name, stored_id) != (full_name, national_id_number):
+            raise ValueError("Request key already used for different profile details")
+        return result
+
+    def transition(self, application_id, target, reference=None):
+        current, = self.one(
+            "SELECT status FROM public.loan_applications WHERE id = %s FOR UPDATE", (application_id,)
+        )
+        validate_transition(current, target, confirmation_reference=reference)
+        self.execute("UPDATE public.loan_applications SET status = %s WHERE id = %s", (target, application_id))
+        event_number, = self.one(
+            "SELECT COALESCE(MAX(event_number), 0) + 1 FROM public.application_events WHERE application_id = %s",
+            (application_id,),
+        )
+        self.execute(
+            "INSERT INTO public.application_events (id, application_id, previous_status, next_status, event_number) "
+            "VALUES (%s, %s, %s, %s, %s)", (identifier(), application_id, current, target, event_number)
+        )
+        self.execute(
+            "INSERT INTO public.notifications (id, application_id, event_type) VALUES (%s, %s, %s)",
+            (identifier(), application_id, target),
+        )
+
+    def submit_application(self, borrower_id, amount, *, key, version="initial-2026"):
+        quote = quote_package(amount)
+        application_id = identifier()
+        def action():
+            self.one("SELECT id FROM public.borrower_profiles WHERE id = %s", (borrower_id,))
+            rule = self.one(
+                "SELECT r.withdrawal_fee_minor, r.monthly_rate_bps, r.fee_treatment "
+                "FROM public.pricing_rules r JOIN public.loan_pricing_versions v ON v.version_code = r.version_code "
+                "WHERE r.version_code = %s AND r.principal_minor = %s AND r.term_months = %s AND v.status = 'approved'",
+                (version, minor(quote.principal), quote.months),
+            )
+            if tuple(rule) != (minor(quote.withdrawal_fee), 160, "separate"):
+                raise ValueError("Approved pricing differs from the implemented calculation")
+            self.execute(
+                "INSERT INTO public.loan_applications (id, borrower_id) VALUES (%s, %s)",
+                (application_id, borrower_id),
+            )
+            self.execute(
+                "INSERT INTO public.application_quotes (id, application_id, version_code, principal_minor, "
+                "term_months, interest_minor, fee_minor, total_repayment_minor) VALUES (%s,%s,%s,%s,%s,%s,%s,%s)",
+                (identifier(), application_id, version, minor(quote.principal), quote.months,
+                 minor(quote.interest), minor(quote.withdrawal_fee), minor(quote.total_repayment)),
+            )
+            self.transition(application_id, "SUBMITTED")
+            self.execute("UPDATE public.loan_applications SET submitted_at = now() WHERE id = %s", (application_id,))
+        return self.once(key, "submit_application", [str(borrower_id), amount, version], application_id, action)
+
+    def start_review(self, application_id, *, key):
+        return self.once(key, "start_review", [str(application_id)], str(application_id),
+                         lambda: self.transition(application_id, "UNDER_REVIEW"))
+
+    def issue_offer(self, application_id, *, key):
+        offer_id = identifier()
+        def action():
+            self.transition(application_id, "OFFER_READY")
+            quote_id, = self.one("SELECT id FROM public.application_quotes WHERE application_id = %s", (application_id,))
+            self.execute("INSERT INTO public.loan_offers (id, quote_id) VALUES (%s, %s)", (offer_id, quote_id))
+        return self.once(key, "issue_offer", [str(application_id)], offer_id, action)
+
+    def accept_offer(self, offer_id, *, key):
+        def action():
+            application_id, = self.one(
+                "SELECT q.application_id FROM public.loan_offers o JOIN public.application_quotes q ON q.id = o.quote_id "
+                "WHERE o.id = %s", (offer_id,),
+            )
+            self.transition(application_id, "OFFER_ACCEPTED")
+            self.transition(application_id, "FEE_PAYMENT_PENDING")
+            self.execute("UPDATE public.loan_offers SET accepted_at = now() WHERE id = %s", (offer_id,))
+        return self.once(key, "accept_offer", [str(offer_id)], str(offer_id), action)
+
+    def journal(self, reference, entries):
+        validate_balanced(entries)
+        journal_id = identifier()
+        self.execute("INSERT INTO public.ledger_journals (id, reference) VALUES (%s,%s)", (journal_id, reference))
+        for entry in entries:
+            self.execute(
+                "INSERT INTO public.ledger_entries (id, journal_id, account_code, debit_minor, credit_minor) "
+                "VALUES (%s,%s,%s,%s,%s)",
+                (identifier(), journal_id, entry.account, minor(entry.debit), minor(entry.credit)),
+            )
+
+    def record_confirmed_fee(self, application_id, amount, external_reference, *, key):
+        """Record an independently confirmed fee. Never call from a client assertion."""
+        amount = money(amount)
+        if not external_reference.strip():
+            raise ValueError("Confirmation reference is required")
+        payment_id = identifier()
+        def action():
+            fee, = self.one("SELECT fee_minor FROM public.application_quotes WHERE application_id = %s", (application_id,))
+            if minor(amount) != fee or fee <= 0:
+                raise ValueError("Confirmed fee does not match the quote")
+            self.transition(application_id, "FEE_CONFIRMED", external_reference)
+            self.execute(
+                "INSERT INTO public.payment_records (id, application_id, purpose, amount_minor, external_reference) "
+                "VALUES (%s,%s,'WITHDRAWAL_FEE',%s,%s)", (payment_id, application_id, fee, external_reference),
+            )
+            self.journal("fee:" + external_reference, (
+                LedgerEntry("cash", debit=amount), LedgerEntry("withdrawal_fee_income", credit=amount),
+            ))
+            self.transition(application_id, "PROCESSING")
+        return self.once(key, "record_confirmed_fee", [str(application_id), minor(amount), external_reference], payment_id, action)
+
+    def mark_disbursement_pending(self, application_id, *, key):
+        return self.once(key, "mark_disbursement_pending", [str(application_id)], str(application_id),
+                         lambda: self.transition(application_id, "DISBURSEMENT_PENDING"))
+
+    def record_confirmed_disbursement(self, application_id, amount, external_reference, first_due: date, *, key):
+        """Create a loan after an independently confirmed disbursement."""
+        amount = money(amount)
+        if amount <= 0 or not external_reference.strip():
+            raise ValueError("Positive amount and confirmation reference are required")
+        loan_id = identifier()
+        def action():
+            offer_id, principal, months, interest, fee = self.one(
+                "SELECT o.id, q.principal_minor, q.term_months, q.interest_minor, q.fee_minor "
+                "FROM public.loan_offers o JOIN public.application_quotes q ON q.id = o.quote_id "
+                "WHERE q.application_id = %s", (application_id,),
+            )
+            if minor(amount) != principal:
+                raise ValueError("Confirmed disbursement does not match the offered principal")
+            plan = prepare_application(int(major(principal)), first_due=first_due, months=months)
+            if minor(plan.quote.interest) != interest or minor(plan.quote.withdrawal_fee) != fee:
+                raise ValueError("Stored quote differs from the implemented schedule")
+            self.transition(application_id, "DISBURSED", external_reference)
+            self.execute("INSERT INTO public.loans (id, offer_id, status) VALUES (%s,%s,'ACTIVE')", (loan_id, offer_id))
+            for row in plan.schedule:
+                self.execute(
+                    "INSERT INTO public.repayment_instalments (id, loan_id, instalment_number, due_date, principal_minor, interest_minor) "
+                    "VALUES (%s,%s,%s,%s,%s,%s)",
+                    (identifier(), loan_id, row.number, row.due_date.isoformat(), minor(row.principal_due), minor(row.interest_due)),
+                )
+            self.execute(
+                "INSERT INTO public.disbursement_records (id, loan_id, amount_minor, external_reference) VALUES (%s,%s,%s,%s)",
+                (identifier(), loan_id, principal, external_reference),
+            )
+            self.journal("disbursement:" + external_reference, (
+                LedgerEntry("principal_receivable", debit=major(principal)), LedgerEntry("cash", credit=major(principal)),
+            ))
+        return self.once(key, "record_confirmed_disbursement", [str(application_id), minor(amount), external_reference, first_due.isoformat()], loan_id, action)
+
+    def record_confirmed_repayment(self, loan_id, amount, external_reference, *, key):
+        """Allocate a confirmed repayment. Excess requires a separate decision."""
+        amount = money(amount)
+        if amount <= 0 or not external_reference.strip():
+            raise ValueError("Positive amount and confirmation reference are required")
+        payment_id = identifier()
+        def action():
+            application_id, status = self.one(
+                "SELECT q.application_id, l.status FROM public.loans l JOIN public.loan_offers o ON o.id = l.offer_id "
+                "JOIN public.application_quotes q ON q.id = o.quote_id WHERE l.id = %s FOR UPDATE OF l", (loan_id,),
+            )
+            if status != "ACTIVE":
+                raise ValueError("Loan is not active")
+            rows = self.execute(
+                "SELECT i.id, i.instalment_number, i.due_date, i.principal_minor, i.interest_minor, "
+                "COALESCE((SELECT SUM(a.principal_minor) FROM public.repayment_allocations a WHERE a.instalment_id = i.id), 0), "
+                "COALESCE((SELECT SUM(a.interest_minor) FROM public.repayment_allocations a WHERE a.instalment_id = i.id), 0) "
+                "FROM public.repayment_instalments i WHERE i.loan_id = %s ORDER BY i.instalment_number", (loan_id,),
+            ).fetchall()
+            ids = {r[1]: r[0] for r in rows}
+            balances = tuple(InstalmentBalance(
+                Instalment(r[1], date.fromisoformat(str(r[2])), major(r[3]), major(r[4])),
+                major(r[5]), major(r[6]),
+            ) for r in rows)
+            result = allocate_interest_first(amount, balances)
+            if result.unallocated:
+                raise ValueError("Payment exceeds outstanding balance; reconciliation required")
+            self.execute(
+                "INSERT INTO public.payment_records (id, loan_id, application_id, purpose, amount_minor, external_reference) "
+                "VALUES (%s,%s,%s,'REPAYMENT',%s,%s)", (payment_id, loan_id, application_id, minor(amount), external_reference),
+            )
+            principal = interest = Decimal("0.00")
+            for allocation in result.allocations:
+                principal += allocation.principal
+                interest += allocation.interest
+                self.execute(
+                    "INSERT INTO public.repayment_allocations (payment_id, instalment_id, principal_minor, interest_minor) "
+                    "VALUES (%s,%s,%s,%s)", (payment_id, ids[allocation.instalment_number], minor(allocation.principal), minor(allocation.interest)),
+                )
+            entries = [LedgerEntry("cash", debit=amount)]
+            if principal:
+                entries.append(LedgerEntry("principal_receivable", credit=principal))
+            if interest:
+                entries.append(LedgerEntry("interest_income", credit=interest))
+            self.journal("repayment:" + external_reference, tuple(entries))
+            if sum((b.instalment.amount_due - b.principal_paid - b.interest_paid for b in balances), Decimal("0")) == amount:
+                self.execute("UPDATE public.loans SET status = 'CLOSED' WHERE id = %s", (loan_id,))
+            self.execute("INSERT INTO public.notifications (id, application_id, event_type) VALUES (%s,%s,'REPAYMENT_RECORDED')",
+                         (identifier(), application_id))
+        return self.once(key, "record_confirmed_repayment", [str(loan_id), minor(amount), external_reference], payment_id, action)
+
+    def create_support_ticket(self, borrower_id, subject, message, *, key):
+        if not subject.strip() or len(subject) > 160 or not message.strip() or len(message) > 4000:
+            raise ValueError("A subject and message within the allowed lengths are required")
+        ticket_id = identifier()
+        def action():
+            self.one("SELECT id FROM public.borrower_profiles WHERE id = %s", (borrower_id,))
+            self.execute(
+                "INSERT INTO public.support_tickets (id, borrower_id, subject, message) VALUES (%s,%s,%s,%s)",
+                (ticket_id, borrower_id, subject, message),
+            )
+        # Keep message contents out of the request record.
+        result = self.once(key, "create_support_ticket", [str(borrower_id)], ticket_id, action)
+        stored = self.one("SELECT subject, message FROM public.support_tickets WHERE id = %s", (result,))
+        if tuple(stored) != (subject, message):
+            raise ValueError("Request key already used for a different ticket")
+        return result
+
+    def record_review_decision(self, application_id, decision, *, key):
+        """Record a review outcome other than an offer."""
+        if decision not in {"MORE_INFORMATION_REQUIRED", "DECLINED", "UNDER_REVIEW", "CANCELLED"}:
+            raise ValueError("Unsupported review decision")
+        return self.once(key, "review_decision", [str(application_id), decision], str(application_id),
+                         lambda: self.transition(application_id, decision))
+
+    def update_support_status(self, ticket_id, status, *, key):
+        if status not in {"IN_PROGRESS", "CLOSED"}:
+            raise ValueError("Unsupported support status")
+        def action():
+            current, = self.one("SELECT status FROM public.support_tickets WHERE id = %s FOR UPDATE", (ticket_id,))
+            allowed = {"OPEN": {"IN_PROGRESS", "CLOSED"}, "IN_PROGRESS": {"CLOSED"}, "CLOSED": set()}
+            if status not in allowed[current]:
+                raise ValueError("Invalid support status transition")
+            self.execute("UPDATE public.support_tickets SET status = %s WHERE id = %s", (status, ticket_id))
+        return self.once(key, "update_support_status", [str(ticket_id), status], str(ticket_id), action)
