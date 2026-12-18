@@ -60,7 +60,6 @@ async function allocateActivity(quantity) {
 
 export default function DemoActivityFeed() {
   const [items, setItems] = useState([]);
-  const [paused, setPaused] = useState(() => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false);
 
   useEffect(() => {
     let active = true;
@@ -69,7 +68,6 @@ export default function DemoActivityFeed() {
   }, []);
 
   useEffect(() => {
-    if (paused) return undefined;
     let active = true;
     const timer = window.setInterval(() => {
       allocateActivity(1).then(([item]) => {
@@ -77,7 +75,7 @@ export default function DemoActivityFeed() {
       });
     }, 4500);
     return () => { active = false; window.clearInterval(timer); };
-  }, [paused]);
+  }, []);
 
   return (
     <>
@@ -86,9 +84,6 @@ export default function DemoActivityFeed() {
           <div className="dash-fx-title">Recent Activity</div>
           <span className="demo-activity-label">Live feed</span>
         </div>
-        <button type="button" className="demo-activity-toggle" onClick={() => setPaused(!paused)} aria-pressed={paused}>
-          {paused ? 'Resume' : 'Pause'}
-        </button>
       </div>
       <div className="demo-activity-list" aria-live="off">
         {items.map((item) => (

@@ -9,11 +9,6 @@ section[id] { scroll-margin-top: calc(var(--nav-h) + 12px); }
 .demo-activity-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; }
 .demo-activity-heading .dash-fx-title { margin-bottom: 2px; }
 .demo-activity-label { color: var(--t-second); font-size: 11px; }
-.demo-activity-toggle {
-  border: 1px solid var(--border-md); border-radius: 7px; background: var(--panel);
-  color: var(--t-primary); padding: 5px 10px; font: 500 11px var(--body); cursor: pointer;
-}
-.demo-activity-toggle:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
 .demo-activity-list { min-height: 230px; }
 .demo-activity-row {
   display: flex; justify-content: space-between; align-items: center; gap: 12px;
