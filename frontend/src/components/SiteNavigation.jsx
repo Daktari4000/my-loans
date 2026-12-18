@@ -42,5 +42,9 @@ export default function SiteNavigation() {
     };
   }, []);
 
-  return <HtmlMarkup html={siteNavigationMarkup} />;
+  const navigation = siteNavigationMarkup.replace(
+    'href="#" class="btn-nav-login">Login',
+    'href="/dashboard" class="btn-nav-login">My account'
+  );
+  return <HtmlMarkup html={navigation} />;
 }
