@@ -126,3 +126,5 @@ section[id] { scroll-margin-top: calc(var(--nav-h) + 12px); }
   .qa-grid { grid-template-columns: minmax(0, 1fr); }
   .calc-result-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+.comp-content { scroll-margin-top: calc(var(--nav-h) + 12px); }

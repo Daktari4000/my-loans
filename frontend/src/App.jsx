@@ -19,6 +19,19 @@ export default function App() {
     return () => window.removeEventListener('hashchange', updateRoute);
   }, []);
 
+  useEffect(() => {
+    if (phase !== 'complete') return undefined;
+    const plainSections = ['home', 'investors', 'contact', 'faqs', 'compliance'];
+    const hash = routeHash.replace(/^#/, '');
+    const target = hash.startsWith('compliance/') ? '.comp-content' :
+      plainSections.includes(hash) ? '#' + hash : null;
+    if (!target) return undefined;
+    const frame = window.requestAnimationFrame(() => {
+      document.querySelector(target)?.scrollIntoView({ block: 'start', behavior: 'auto' });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [phase, routeHash]);
+
   const isApplication = routeHash.startsWith('#application');
   const applicationParams = new URLSearchParams(routeHash.split('?')[1] || '');
   const amount = applicationParams.get('amount');
