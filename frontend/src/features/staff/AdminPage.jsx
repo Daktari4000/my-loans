@@ -1,6 +1,8 @@
  "use client";
 
 import React, { useMemo, useState } from "react";
+import { useAdminView } from "../../hooks/useAdminView.js";
+import { adminColumns } from "../../services/api/adminViews.js";
 
 /**
  * Hustler Loans Admin Portal
@@ -177,7 +179,7 @@ function Header({ title, onMenu, search, setSearch }) {
         <div className="popover-wrap">
           <button className="profile-button" onClick={() => setProfileOpen(!profileOpen)}>
             <span className="avatar">A</span>
-            <span className="profile-copy"><strong>Administrator</strong><small>Super Admin</small></span>
+            <span className="profile-copy"><strong>Staff workspace</strong><small>Admin portal</small></span>
             <span className="chevron">⌄</span>
           </button>
           {profileOpen && (
@@ -206,163 +208,97 @@ function StatCard({ item }) {
   );
 }
 
-function Dashboard() {
-  return (
-    <>
-      <div className="welcome-row">
-        <div>
-          <div className="eyebrow">BUSINESS OVERVIEW</div>
-          <h1>Dashboard</h1>
-          <p className="page-description">A live operational view of your lending business.</p>
-        </div>
-        <div className="date-chip"><span>◷</span> Reporting period <strong>Today</strong></div>
-      </div>
+const display = (value) => value === null || value === undefined ? "—" :
+  typeof value === "boolean" ? (value ? "Yes" : "No") :
+  typeof value === "object" ? "—" : String(value);
+const currency = (value) => value === null || value === undefined ? "KSh —" :
+  "KSh " + Number(value).toLocaleString("en-KE", { maximumFractionDigits: 2 });
 
-      <div className="stat-grid">
-        {KPI_CARDS.map((item) => <StatCard key={item.label} item={item} />)}
-      </div>
-
-      <div className="section-heading">
-        <div><h2>Financial performance</h2><p>Key money movement across your portfolio</p></div>
-        <span className="live-tag"><i /> LIVE DATA PLACEHOLDERS</span>
-      </div>
-      <div className="finance-grid">
-        {[
-          ["Total disbursed", "KSh —", "Cumulative loan disbursements"],
-          ["Repayments collected", "KSh —", "Successful repayments received"],
-          ["Overdue repayments", "KSh —", "Past-due scheduled amounts"],
-        ].map(([label, value, note]) => (
-          <article className="finance-card" key={label}>
-            <span>{label}</span><strong>{value}</strong><small>{note}</small>
-          </article>
-        ))}
-      </div>
-
-      <div className="dashboard-lower">
-        <section className="panel queue-panel">
-          <div className="panel-heading"><div><h2>Operational queues</h2><p>Items that may require staff attention</p></div><span className="panel-count">06</span></div>
-          <div className="queue-list">
-            {QUEUES.map((queue, index) => (
-              <div className="queue-row" key={queue}>
-                <span className={`queue-marker marker-${index}`} />
-                <span>{queue}</span>
-                <strong>—</strong>
-                <span className="queue-arrow">›</span>
-              </div>
-            ))}
-          </div>
-        </section>
-        <section className="panel activity-panel">
-          <div className="panel-heading"><div><h2>Recent activity</h2><p>Latest recorded administrative events</p></div></div>
-          <div className="empty-state">
-            <div className="empty-icon">◷</div>
-            <strong>No activity to display</strong>
-            <p>Activity will appear here when audit and transaction events are connected.</p>
-          </div>
-        </section>
-      </div>
-      <div className="disclaimer"><span>ⓘ</span> Dashboard figures are intentionally blank until connected to verified backend data. Do not use placeholder values for lending or accounting decisions.</div>
-    </>
-  );
+function Dashboard({ view }) {
+  const data = view.data || {};
+  const metrics = [
+    ["Total borrowers", display(data.total_borrowers), "Registered customer accounts"],
+    ["Pending applications", display(data.pending_applications), "Awaiting review"],
+    ["Active loans", display(data.active_loans), "Currently outstanding"],
+    ["Outstanding portfolio", currency(data.outstanding_portfolio), "Principal and interest outstanding"],
+  ];
+  return <>
+    <div className="welcome-row">
+      <div><div className="eyebrow">BUSINESS OVERVIEW</div><h1>Dashboard</h1>
+        <p className="page-description">Operational overview of your lending business.</p></div>
+      <div className="date-chip"><span>◷</span> Reporting period <strong>Today</strong></div>
+    </div>
+    {view.loading && <p role="status">Loading dashboard…</p>}
+    {view.error && <p className="disclaimer" role="status">{view.error}</p>}
+    <div className="stat-grid">{metrics.map(([label, value, note], index) =>
+      <StatCard key={label} item={{ label, value, note, icon: KPI_CARDS[index].icon }} />
+    )}</div>
+    <div className="section-heading"><div><h2>Financial performance</h2><p>Key money movement across your portfolio</p></div></div>
+    <div className="finance-grid">
+      {[["Disbursed today", data.disbursed_today], ["Repayments today", data.repayments_today],
+        ["Overdue repayments", data.overdue_amount]].map(([label, value]) =>
+        <article className="finance-card" key={label}><span>{label}</span><strong>{currency(value)}</strong></article>
+      )}
+    </div>
+    <div className="dashboard-lower">
+      <section className="panel queue-panel">
+        <div className="panel-heading"><div><h2>Operational queues</h2><p>Items requiring staff attention</p></div></div>
+        <div className="queue-list">{(data.queues || QUEUES.map(label => ({ label }))).map((queue, index) =>
+          <div className="queue-row" key={queue.label}><span className={`queue-marker marker-${index}`} />
+            <span>{queue.label}</span><strong>{display(queue.count)}</strong></div>
+        )}</div>
+      </section>
+      <section className="panel activity-panel">
+        <div className="panel-heading"><div><h2>Recent activity</h2><p>Latest recorded administrative events</p></div></div>
+        {data.recent_activity?.length ? <div className="queue-list">{data.recent_activity.map((event, index) =>
+          <div className="queue-row" key={event.id || index}><span>{display(event.action_type)}</span>
+            <strong>{display(event.resource_reference)}</strong></div>
+        )}</div> : <div className="empty-state"><div className="empty-icon">◷</div><strong>No activity to display</strong></div>}
+      </section>
+    </div>
+  </>;
 }
 
-function GenericWorkspace({ pageId, search }) {
+function GenericWorkspace({ pageId, view, offset, setOffset }) {
   const title = PAGE_TITLES[pageId] || "Dashboard";
-  const descriptions = {
-    borrowers: "Review customer records, account status, verification and loan history.",
-    applications: "Monitor submitted applications and manage the application queue.",
-    approvals: "Assess applications and record authorised lending decisions.",
-    offers: "Prepare loan offers and track acceptance, decline and expiry.",
-    loans: "Review disbursed facilities, balances and loan status.",
-    repayments: "Monitor instalments, repayment schedules and arrears.",
-    payments: "Review incoming and outgoing payments, refunds and reversals.",
-    mpesa: "Monitor STK Push, B2C, callback processing and reconciliation.",
-    ledger: "Review journals, double-entry postings and account balances.",
-    pricing: "Configure loan products, fees, interest and repayment terms.",
-    risk: "Investigate risk signals, suspicious applications and transaction alerts.",
-    kyc: "Review identity information and verification decisions.",
-    reports: "Explore portfolio, disbursement, revenue and arrears reporting.",
-    support: "Manage customer enquiries, complaints, disputes and support cases.",
-    notifications: "Manage operational SMS, email and in-app notification activity.",
-    staff: "Manage administrator accounts, roles and permission assignments.",
-    settings: "Configure platform preferences and connected services.",
-    audit: "Inspect administrative actions and security-relevant events.",
-  };
-  const actions = {
-    borrowers: ["Export list", "Add borrower"],
-    applications: ["Export queue", "Review selected"],
-    approvals: ["Approval policy", "Open review queue"],
-    offers: ["Create offer", "View expiring"],
-    loans: ["Export loans", "View arrears"],
-    repayments: ["Export schedule", "Overdue accounts"],
-    payments: ["Reconcile", "Export transactions"],
-    mpesa: ["Callback health", "Reconciliation"],
-    ledger: ["Export ledger", "View journals"],
-    pricing: ["New loan product", "Pricing history"],
-    risk: ["Open alerts", "Risk rules"],
-    kyc: ["Verification queue", "Review documents"],
-    reports: ["Generate report", "Date range"],
-    support: ["New ticket", "Open tickets"],
-    notifications: ["Create notification", "Delivery log"],
-    staff: ["Invite staff", "Manage roles"],
-    settings: ["Save settings", "Integration status"],
-    audit: ["Export audit log", "Filter events"],
-  };
-  const cols = {
-    borrowers: ["Borrower", "Phone", "Verification", "Account status", "Joined"],
-    applications: ["Application ID", "Applicant", "Amount requested", "Submitted", "Status"],
-    approvals: ["Application", "Applicant", "Risk review", "Assigned officer", "Decision"],
-    offers: ["Offer ID", "Borrower", "Offer amount", "Expires", "Status"],
-    loans: ["Loan ID", "Borrower", "Principal", "Outstanding", "Status"],
-    repayments: ["Due date", "Loan ID", "Borrower", "Amount due", "Status"],
-    payments: ["Transaction ID", "Type", "Reference", "Amount", "Status"],
-    mpesa: ["M-Pesa reference", "Phone", "Transaction type", "Amount", "Callback status"],
-    ledger: ["Journal ID", "Account", "Debit", "Credit", "Posted at"],
-    pricing: ["Product", "Min / max amount", "Term", "Pricing", "Status"],
-    risk: ["Alert ID", "Entity", "Signal", "Severity", "Status"],
-    kyc: ["Applicant", "Document type", "Submitted", "Reviewer", "Status"],
-    reports: ["Report", "Period", "Generated by", "Last generated", "Status"],
-    support: ["Ticket", "Customer", "Subject", "Priority", "Status"],
-    notifications: ["Message", "Channel", "Audience", "Delivery", "Created"],
-    staff: ["Staff member", "Email", "Role", "Last active", "Status"],
-    settings: ["Setting", "Current value", "Category", "Updated", "Status"],
-    audit: ["Timestamp", "Actor", "Action", "Resource", "Result"],
-  }[pageId] || ["Name", "Details", "Status"];
-  const filteredTitle = search ? `Search: ${search}` : "No records loaded";
-  return (
-    <>
-      <div className="welcome-row">
-        <div><div className="eyebrow">ADMIN WORKSPACE</div><h1>{title}</h1><p className="page-description">{descriptions[pageId]}</p></div>
-        <button className="button-secondary" onClick={() => alert("Connect this action to the relevant API workflow.")}>⋯ <span>Actions</span></button>
-      </div>
-      <div className="workspace-summary">
-        <div><span className="summary-label">TOTAL RECORDS</span><strong>—</strong><small>Awaiting backend connection</small></div>
-        <div><span className="summary-label">PENDING</span><strong>—</strong><small>Live status counts unavailable</small></div>
-        <div><span className="summary-label">NEEDS ATTENTION</span><strong>—</strong><small>Live alerts unavailable</small></div>
-      </div>
-      <section className="panel table-panel">
-        <div className="table-toolbar">
-          <div><h2>{title} directory</h2><p>{search ? filteredTitle : "Records will appear when the data service is connected."}</p></div>
-          <div className="table-actions">
-            <button className="button-secondary" onClick={() => alert("Connect filters to this page's data query.")}>☷ Filters</button>
-            {(actions[pageId] || ["Export", "Create"]).map((action) => <button className="button-primary" key={action} onClick={() => alert(`Connect “${action}” to an authorised backend action.`)}>{action}</button>)}
-          </div>
-        </div>
-        <div className="table-scroll">
-          <table><thead><tr>{cols.map((col) => <th key={col}>{col}</th>)}</tr></thead>
-            <tbody><tr><td colSpan={cols.length}><div className="table-empty"><span>▤</span><strong>No records available</strong><p>This workspace is ready for its API integration. No sample customer or financial records have been invented.</p></div></td></tr></tbody>
-          </table>
-        </div>
-      </section>
-      <div className="disclaimer"><span>ⓘ</span> Actions are visual placeholders. Connect authentication, permission checks, validation and server-side audit logging before enabling real operations.</div>
-    </>
-  );
+  const columns = adminColumns[pageId] || [["Metric", "key"], ["Value", "value"]];
+  const rows = Array.isArray(view.data) ? view.data :
+    view.data && typeof view.data === "object" ?
+      Object.entries(view.data).map(([key, value]) => ({ key, value })) : [];
+  return <>
+    <div className="welcome-row"><div><div className="eyebrow">ADMIN WORKSPACE</div>
+      <h1>{title}</h1><p className="page-description">Review the latest records for this workspace.</p></div></div>
+    <div className="workspace-summary">
+      <div><span className="summary-label">CURRENT PAGE</span><strong>{rows.length}</strong><small>Records shown</small></div>
+      <div><span className="summary-label">POSITION</span><strong>{offset + 1}</strong><small>First record offset</small></div>
+    </div>
+    <section className="panel table-panel">
+      <div className="table-toolbar"><div><h2>{title} directory</h2>
+        {view.loading && <p role="status">Loading records…</p>}
+        {view.error && <p role="status">{view.error}</p>}</div></div>
+      <div className="table-scroll"><table>
+        <thead><tr>{columns.map(([label]) => <th key={label}>{label}</th>)}</tr></thead>
+        <tbody>{rows.length ? rows.map((row, index) => <tr key={row.id || row.account_id || index}>
+          {columns.map(([label, key]) => <td key={label} style={{ padding: "12px 15px" }}>{display(row[key])}</td>)}
+        </tr>) : <tr><td colSpan={columns.length}><div className="table-empty">
+          <strong>{view.loading ? "Loading…" : view.error ? "Data unavailable" : "No records available"}</strong>
+        </div></td></tr>}</tbody>
+      </table></div>
+      {Array.isArray(view.data) && <div className="table-actions" style={{ padding: 15 }}>
+        <button className="button-secondary" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 50))}>Previous</button>
+        <button className="button-secondary" disabled={rows.length < 50} onClick={() => setOffset(offset + 50)}>Next</button>
+      </div>}
+    </section>
+    <div className="disclaimer"><span>ⓘ</span> This view is read-only. Administrative actions are unavailable in this preview.</div>
+  </>;
 }
 
 export default function AdminPage() {
   const [active, setActive] = useState("dashboard");
   const [mobileOpen, setMobileOpen] = useState(false);
   const [search, setSearch] = useState("");
+  const [offset, setOffset] = useState(0);
+  const view = useAdminView(active, active === "dashboard" ? "" : search, offset);
   const [openGroups, setOpenGroups] = useState(
     Object.fromEntries(NAV_GROUPS.map((group) => [group.label, true]))
   );
@@ -377,16 +313,16 @@ export default function AdminPage() {
       <style>{styles}</style>
       <Sidebar
         active={active}
-        onNavigate={setActive}
+        onNavigate={(page) => { setActive(page); setSearch(""); setOffset(0); }}
         openGroups={openGroups}
         onToggleGroup={toggleGroup}
         mobileOpen={mobileOpen}
         onClose={() => setMobileOpen(false)}
       />
       <main className="main-area">
-        <Header title={title} onMenu={() => setMobileOpen(true)} search={search} setSearch={setSearch} />
+        <Header title={title} onMenu={() => setMobileOpen(true)} search={search} setSearch={(value) => { setSearch(value); setOffset(0); }} />
         <div className="content-area">
-          {active === "dashboard" ? <Dashboard /> : <GenericWorkspace pageId={active} search={search} />}
+          {active === "dashboard" ? <Dashboard view={view} /> : <GenericWorkspace pageId={active} view={view} offset={offset} setOffset={setOffset} />}
         </div>
         <footer className="admin-footer">
           <span>© {new Date().getFullYear()} Hustler Loans · Nyota Financial Services Ltd.</span>
