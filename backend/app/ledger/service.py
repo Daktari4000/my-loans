@@ -26,3 +26,9 @@ def validate_balanced(entries: tuple[LedgerEntry, ...]) -> Decimal:
     if debits != credits:
         raise ValueError("Journal debits and credits do not balance")
     return debits
+
+
+def reversal_entries(entries: tuple[LedgerEntry, ...]) -> tuple[LedgerEntry, ...]:
+    """Build an equal-and-opposite journal without mutating the posted one."""
+    validate_balanced(entries)
+    return tuple(LedgerEntry(entry.account, debit=entry.credit, credit=entry.debit) for entry in entries)

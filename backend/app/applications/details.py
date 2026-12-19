@@ -1,9 +1,11 @@
-"""Business details recorded with a loan application."""
+"""Business and disbursement details recorded with a loan application."""
+
+import re
 
 FIELDS = {
     "product", "purpose", "description", "business_type", "county",
     "years_in_business", "monthly_income", "business_registration",
-    "business_bank", "repayment_method",
+    "business_bank", "mpesa_phone", "repayment_method",
 }
 
 
@@ -19,5 +21,12 @@ def application_details(values):
         limit = 2000 if name == "description" else 160
         if len(value) > limit:
             raise ValueError("Application detail exceeds the allowed length")
+        if name == "mpesa_phone" and value and not _valid_kenyan_mobile(value):
+            raise ValueError("Invalid M-Pesa phone number")
         result[name] = value
     return result
+
+
+def _valid_kenyan_mobile(value):
+    normalized = value.replace(" ", "").replace("-", "")
+    return bool(re.fullmatch(r"(?:0[17]\d{8}|\+254[17]\d{8})", normalized))

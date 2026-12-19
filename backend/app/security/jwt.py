@@ -22,14 +22,19 @@ def jwks_client():
 
 def verify_access_token(token: str) -> dict:
     settings = get_settings()
+    issuer = getattr(settings, "resolved_supabase_jwt_issuer", settings.supabase_jwt_issuer)
     try:
+        if not isinstance(token, str) or not token.strip():
+            raise jwt.InvalidTokenError("Missing token")
+        if not issuer:
+            raise RuntimeError("SUPABASE_JWT_ISSUER or SUPABASE_URL is required")
         key = jwks_client().get_signing_key_from_jwt(token)
         claims = jwt.decode(
             token,
             key.key,
             algorithms=["ES256", "RS256"],
             audience=settings.supabase_jwt_audience,
-            issuer=settings.supabase_jwt_issuer,
+            issuer=issuer,
             options={"require": ["exp", "iat", "sub", "iss", "aud"]},
             leeway=30,
         )

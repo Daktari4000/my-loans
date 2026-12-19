@@ -116,7 +116,8 @@ class LendingViews:
 
     def payments(self, borrower_id=None):
         sql = (
-            "SELECT p.id, p.purpose, p.amount_minor, p.external_reference, p.recorded_at "
+            "SELECT p.id, p.purpose, p.amount_minor, p.external_reference, p.recorded_at, p.payment_status, "
+            "p.provider, p.provider_request_id, p.provider_transaction_id, p.confirmed_at, a.public_reference "
             "FROM public.payment_records p JOIN public.loan_applications a ON a.id = p.application_id "
         )
         values = ()
@@ -125,8 +126,10 @@ class LendingViews:
             values = (borrower_id,)
         rows = self.store.execute(sql + "ORDER BY p.recorded_at DESC, p.id", values).fetchall()
         return [dict(id=str(r[0]), request_type=r[1], payment_type=r[1], amount=amount(r[2]),
-                     external_reference=r[3], provider_transaction_reference=r[3], created_at=str(r[4]),
-                     status="COMPLETED") for r in rows]
+                     external_reference=r[3], provider_transaction_reference=r[8] or r[3],
+                     provider=r[6], provider_request_id=r[7], application_reference=r[10],
+                     created_at=str(r[4]), confirmed_at=str(r[9]) if r[9] else None,
+                     status=str(r[5]).upper()) for r in rows]
 
     def support(self, borrower_id):
         rows = self.store.execute(
@@ -176,10 +179,28 @@ class LendingViews:
 
     def borrowers(self):
         rows = self.store.execute(
-            "SELECT id, account_reference, display_name, created_at FROM public.borrower_profiles "
+            "SELECT id, account_reference, display_name, account_status, email, created_at FROM public.borrower_profiles "
             "ORDER BY created_at DESC, id"
         ).fetchall()
-        return [dict(id=str(r[0]), account_reference=r[1], full_name=r[2], created_at=str(r[3])) for r in rows]
+        return [dict(id=str(r[0]), account_reference=r[1], full_name=r[2], account_status=r[3],
+                     email=r[4], created_at=str(r[5])) for r in rows]
+
+    def staff(self):
+        rows = self.store.execute(
+            "SELECT id, email, role, status, created_at, updated_at FROM public.staff_members "
+            "ORDER BY created_at DESC, id"
+        ).fetchall()
+        return [dict(id=str(r[0]), staff_reference=str(r[0]), email=r[1], admin_role=r[2],
+                     role=r[2], status=r[3], is_active=r[3] == 'active',
+                     created_at=str(r[4]), updated_at=str(r[5])) for r in rows]
+
+    def audit(self):
+        rows = self.store.execute(
+            "SELECT id, actor_user_id, event_type, outcome, metadata, created_at "
+            "FROM public.security_audit_events ORDER BY created_at DESC, id DESC LIMIT 500"
+        ).fetchall()
+        return [dict(id=str(r[0]), actor=str(r[1]) if r[1] else 'system', action=r[2],
+                     outcome=r[3], details=r[4], created_at=str(r[5])) for r in rows]
 
     def repayments(self):
         rows = self.store.execute(
@@ -247,8 +268,11 @@ class LendingViews:
             "borrowers": self.borrowers, "applications": self.applications,
             "approvals": self.applications, "offers": self.offers, "loans": self.loans,
             "repayments": self.repayments, "payments": self.payments, "ledger": self.ledger,
-            "products": self.pricing, "support": self.admin_support, "notifications": self.notifications,
+            "mpesa": self.payments, "products": self.pricing, "support": self.admin_support,
+            "notifications": self.notifications, "staff": self.staff, "audit": self.audit,
         }
+        if resource in {"risk", "kyc", "reports", "settings"}:
+            return {"data": [], "meta": {"implemented": False, "reason": "No live source projection exists for this workspace."}}
         if resource not in readers:
             raise ValueError("This workspace has no implemented data projection")
         if offset < 0 or not 1 <= limit <= 100:

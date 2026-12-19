@@ -23,6 +23,17 @@ def current_claims(credentials: HTTPAuthorizationCredentials | None = Depends(be
     return verify_access_token(credentials.credentials)
 
 
+def application_context(claims=Depends(current_claims)):
+    """Allow a verified Supabase user to submit the first application.
+
+    This intentionally does not require an existing active borrower profile:
+    the application transaction provisions a pending profile from the verified
+    Auth subject. Account reads and other borrower actions use borrower_context
+    below and remain active-account-only.
+    """
+    return {"claims": claims}
+
+
 def borrower_context(claims=Depends(current_claims), db=Depends(get_db)):
     row = (
         db.table("borrower_profiles")
@@ -33,6 +44,25 @@ def borrower_context(claims=Depends(current_claims), db=Depends(get_db)):
     ).data
     if not row or row.get("account_status") != "active":
         raise HTTPException(status_code=403, detail="Borrower account unavailable")
+    return {"claims": claims, "profile": row, "db": db}
+
+
+def payment_context(claims=Depends(current_claims), db=Depends(get_db)):
+    """Allow a verified owner to see/initiate only their own provider payment.
+
+    Pending borrowers are intentionally allowed here because a confirmed fee is
+    part of the controlled activation workflow. This dependency does not grant
+    dashboard, offer, or loan access.
+    """
+    row = (
+        db.table("borrower_profiles")
+        .select("id,auth_user_id,account_status,email,display_name")
+        .eq("auth_user_id", claims["sub"])
+        .maybe_single()
+        .execute()
+    ).data
+    if not row or row.get("account_status") not in {"pending", "active"}:
+        raise HTTPException(status_code=403, detail="Payment access denied")
     return {"claims": claims, "profile": row, "db": db}
 
 

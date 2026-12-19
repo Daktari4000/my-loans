@@ -6,14 +6,15 @@ the caller. Confirmed payment methods are for trusted internal reconciliation.
 
 from datetime import date
 from decimal import Decimal
+import hmac
 import json
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from app.applications.state import validate_transition
 from app.applications.details import application_details
 from app.applications.service import prepare_application
 from app.applications.tracking import new_public_reference
-from app.ledger.service import LedgerEntry, validate_balanced
+from app.ledger.service import LedgerEntry, reversal_entries, validate_balanced
 from app.loans.service import Instalment
 from app.pricing.service import quote_package
 from app.repayments.service import InstalmentBalance, allocate_interest_first, money
@@ -72,37 +73,97 @@ class LendingStore:
             raise ValueError("Account reference and name are required")
         if not national_id_number.isascii() or not national_id_number.isdigit() or not 6 <= len(national_id_number) <= 10:
             raise ValueError("National ID must contain 6 to 10 digits")
-        # The request record contains a digest-free reference to the profile only.
-        # Profile creation is naturally unique by account reference.
         profile_id = identifier()
         last4_hmac = self._national_id_last4_hmac(national_id_number)
 
         def action():
             self.execute(
                 "INSERT INTO public.borrower_profiles "
-                "(id, account_reference, display_name, national_id_number, national_id_last4_hmac) "
-                "VALUES (%s, %s, %s, %s, %s)",
-                (profile_id, account_reference, full_name, national_id_number, last4_hmac),
+                "(id, account_reference, display_name, account_status, national_id_last4_hmac) "
+                "VALUES (%s, %s, %s, 'pending', %s)",
+                (profile_id, account_reference, full_name, last4_hmac),
             )
-        # Do not persist national ID or name in request payloads.
-        result = self.once(key, "create_profile", [account_reference], profile_id, action)
-        stored_name, stored_id = self.one(
-            "SELECT display_name, national_id_number FROM public.borrower_profiles WHERE id = %s", (result,)
+        # Do not persist the national ID or name in the request record.
+        result = self.once(key, "create_profile", [account_reference, last4_hmac], profile_id, action)
+        stored_name, stored_hmac = self.one(
+            "SELECT display_name, national_id_last4_hmac FROM public.borrower_profiles WHERE id = %s", (result,)
         )
-        if (stored_name, stored_id) != (full_name, national_id_number):
+        if (stored_name, stored_hmac) != (full_name, last4_hmac):
             raise ValueError("Request key already used for different profile details")
         return result
 
-    def _national_id_last4_hmac(self, national_id_number):
+    def provision_borrower(self, *, auth_user_id, email, full_name, national_id_number, last4_hmac_key):
+        """Create or return the one profile owned by a verified Auth subject.
+
+        The insert is idempotent on the database's unique Auth-user constraint.
+        It is deliberately performed in the same transaction as application
+        creation so a failed application cannot leave an orphaned profile.
+        """
+        try:
+            normalized_auth_user_id = str(UUID(str(auth_user_id)))
+        except (TypeError, ValueError, AttributeError) as exc:
+            raise ValueError("Invalid authentication subject") from exc
+        if not isinstance(full_name, str) or not 1 <= len(full_name.strip()) <= 160:
+            raise ValueError("A valid borrower name is required")
+        if not isinstance(national_id_number, str):
+            raise ValueError("A valid national ID is required")
+        if not national_id_number.isascii() or not national_id_number.isdigit() or not 6 <= len(national_id_number) <= 10:
+            raise ValueError("A valid national ID is required")
+        if not isinstance(last4_hmac_key, str) or not last4_hmac_key:
+            raise ValueError("Identity verification is not configured")
+        expected_hmac = self._national_id_last4_hmac(national_id_number, secret=last4_hmac_key)
+        normalized_email = email.strip()[:320] if isinstance(email, str) and email.strip() else None
+
+        def existing_profile():
+            return self.execute(
+                "SELECT id, account_status, national_id_last4_hmac "
+                "FROM public.borrower_profiles WHERE auth_user_id = %s",
+                (normalized_auth_user_id,),
+            ).fetchone()
+
+        existing = existing_profile()
+        if existing:
+            if existing[2] and not hmac.compare_digest(str(existing[2]), expected_hmac):
+                raise ValueError("Identity details do not match the existing borrower profile")
+            return str(existing[0]), existing[1]
+
+        for _ in range(5):
+            profile_id = identifier()
+            account_reference = new_public_reference()
+            inserted = self.execute(
+                "INSERT INTO public.borrower_profiles "
+                "(id, account_reference, display_name, auth_user_id, account_status, "
+                "national_id_last4_hmac, email) VALUES (%s, %s, %s, %s, 'pending', %s, %s) "
+                "ON CONFLICT DO NOTHING",
+                (
+                    profile_id,
+                    account_reference,
+                    full_name.strip(),
+                    normalized_auth_user_id,
+                    expected_hmac,
+                    normalized_email,
+                ),
+            ).rowcount
+            if inserted:
+                return profile_id, "pending"
+            existing = existing_profile()
+            if existing:
+                if existing[2] and not hmac.compare_digest(str(existing[2]), expected_hmac):
+                    raise ValueError("Identity details do not match the existing borrower profile")
+                return str(existing[0]), existing[1]
+        raise ValueError("Could not provision borrower profile")
+
+    def _national_id_last4_hmac(self, national_id_number, *, secret=None):
         """Store a keyed last-four fingerprint when the server secret is configured.
 
-        The full national ID remains in the existing profile column. The
-        fingerprint is the only value used by the supplementary identity check.
+        The full national ID is never stored. The fingerprint is the only value
+        used by the supplementary identity check.
         """
         from app.config import get_settings
         from app.security.id_check import fingerprint_last4
 
-        secret = get_settings().id_last4_hmac_key
+        if secret is None:
+            secret = get_settings().id_last4_hmac_key
         if not secret:
             return None
         return fingerprint_last4(national_id_number[-4:], secret)
@@ -210,6 +271,221 @@ class LendingStore:
                 (identifier(), journal_id, entry.account, minor(entry.debit), minor(entry.credit)),
             )
 
+    def reverse_journal(self, reference, *, key):
+        """Post a compensating journal; the original ledger rows remain immutable."""
+        if not reference.strip():
+            raise ValueError('Journal reference is required')
+        reversal_reference = 'reversal:' + reference
+        entries = self.execute(
+            "SELECT e.account_code, e.debit_minor, e.credit_minor FROM public.ledger_entries e "
+            "JOIN public.ledger_journals j ON j.id = e.journal_id WHERE j.reference = %s ORDER BY e.id",
+            (reference,),
+        ).fetchall()
+        if not entries:
+            raise ValueError('Journal not found')
+        proposed = tuple(LedgerEntry(r[0], debit=major(r[2]), credit=major(r[1])) for r in entries)
+        result_id = identifier()
+        def action():
+            self.journal(reversal_reference, reversal_entries(proposed))
+        return self.once(key, 'reverse_journal', [reference], result_id, action)
+
+    def record_provider_event(self, *, provider_event_key, payment_id, payload_hash,
+                              processing_status):
+        """Persist callback metadata only; raw provider payloads are not stored."""
+        if processing_status not in {'processed', 'rejected'}:
+            raise ValueError('Invalid provider event status')
+        event_id = identifier()
+        cursor = self.execute(
+            "INSERT INTO public.payment_provider_events "
+            "(id, provider, provider_event_key, payment_id, event_type, payload_sha256, "
+            "signature_verified, processing_status, processed_at) "
+            "VALUES (%s,'SAFARICOM_MPESA',%s,%s,'PAYMENT_CONFIRMED',%s,false,%s,now()) "
+            "ON CONFLICT (provider, provider_event_key) DO NOTHING",
+            (event_id, provider_event_key, payment_id, payload_hash, processing_status),
+        )
+        return bool(cursor.rowcount)
+
+    def create_pending_payment(self, *, application_id, purpose, amount, external_reference,
+                               key, loan_id=None, request_fingerprint=None):
+        """Create the provider attempt before network I/O, so retries have a durable anchor."""
+        if purpose not in {'WITHDRAWAL_FEE', 'REPAYMENT'}:
+            raise ValueError('Unsupported payment purpose')
+        amount = money(amount)
+        if amount <= 0 or not external_reference.strip():
+            raise ValueError('Positive amount and payment reference are required')
+        payment_id = identifier()
+
+        def action():
+            status, = self.one("SELECT status FROM public.loan_applications WHERE id = %s", (application_id,))
+            if purpose == 'WITHDRAWAL_FEE' and status != 'FEE_PAYMENT_PENDING':
+                raise ValueError('Withdrawal fee is not payable for this application')
+            if purpose == 'REPAYMENT' and not loan_id:
+                raise ValueError('A repayment must identify a loan')
+            self.execute(
+                "INSERT INTO public.payment_records "
+                "(id, loan_id, application_id, purpose, amount_minor, external_reference, payment_status, provider) "
+                "VALUES (%s,%s,%s,%s,%s,%s,'pending','SAFARICOM_MPESA')",
+                (payment_id, loan_id, application_id, purpose, minor(amount), external_reference),
+            )
+        result = self.once(
+            key, 'create_pending_payment',
+            [str(application_id), str(loan_id) if loan_id else None, purpose, minor(amount), external_reference,
+             request_fingerprint],
+            payment_id, action,
+        )
+        row = self.one(
+            "SELECT id, loan_id, application_id, purpose, amount_minor, external_reference, payment_status, "
+            "provider, provider_request_id, provider_transaction_id, confirmed_at, recorded_at "
+            "FROM public.payment_records WHERE id = %s", (result,),
+        )
+        return self.payment_row(row)
+
+    @staticmethod
+    def payment_row(row):
+        provider_request_id = row[8]
+        if isinstance(provider_request_id, str) and provider_request_id.startswith('LOCAL:'):
+            provider_request_id = None
+        return dict(
+            id=str(row[0]), loan_id=str(row[1]) if row[1] else None, application_id=str(row[2]),
+            purpose=row[3], amount_minor=row[4], amount=float(major(row[4])),
+            external_reference=row[5], payment_status=row[6], provider=row[7],
+            provider_request_id=provider_request_id, provider_transaction_id=row[9],
+            confirmed_at=str(row[10]) if row[10] else None, recorded_at=str(row[11]),
+        )
+
+    def attach_provider_request(self, payment_id, *, provider_request_id, key=None):
+        if not provider_request_id or len(provider_request_id) > 160:
+            raise ValueError('Provider request identifier is invalid')
+        def action():
+            status, existing = self.one(
+                "SELECT payment_status, provider_request_id FROM public.payment_records WHERE id = %s FOR UPDATE",
+                (payment_id,),
+            )
+            if status != 'pending':
+                return
+            if existing and not str(existing).startswith('LOCAL:') and existing != provider_request_id:
+                raise ValueError('Payment already has a provider request')
+            self.execute(
+                "UPDATE public.payment_records SET provider = 'SAFARICOM_MPESA', provider_request_id = %s "
+                "WHERE id = %s", (provider_request_id, payment_id),
+            )
+        if key:
+            self.once(key, 'attach_provider_request', [str(payment_id), provider_request_id], str(payment_id), action)
+        else:
+            action()
+
+    def claim_payment_initiation(self, payment_id):
+        """Claim the one provider network call for a pending payment.
+
+        The local sentinel closes the race between two server requests that
+        share an idempotency key before either request receives Daraja's
+        checkout ID. A timeout leaves the payment pending for investigation;
+        it is never silently re-issued.
+        """
+        sentinel = 'LOCAL:' + str(payment_id)
+        cursor = self.execute(
+            "UPDATE public.payment_records SET provider_request_id = %s "
+            "WHERE id = %s AND payment_status = 'pending' AND provider_request_id IS NULL",
+            (sentinel, payment_id),
+        )
+        return bool(cursor.rowcount)
+
+    def mark_provider_payment_failed(self, payment_id, payload_hash=None):
+        self.execute(
+            "UPDATE public.payment_records SET payment_status = 'failed', callback_payload_sha256 = COALESCE(%s, callback_payload_sha256) "
+            "WHERE id = %s AND payment_status = 'pending'", (payload_hash, payment_id),
+        )
+
+    def mark_provider_payment_rejected(self, payment_id, payload_hash=None):
+        self.execute(
+            "UPDATE public.payment_records SET callback_payload_sha256 = COALESCE(%s, callback_payload_sha256) "
+            "WHERE id = %s", (payload_hash, payment_id),
+        )
+
+    def confirm_provider_payment(self, payment_id, provider_transaction_id, amount_minor,
+                                payload_hash):
+        """Confirm a matched callback and perform the appropriate domain transition."""
+        row = self.one(
+            "SELECT loan_id, application_id, purpose, amount_minor, payment_status "
+            "FROM public.payment_records WHERE id = %s FOR UPDATE", (payment_id,),
+        )
+        if row[4] == 'confirmed':
+            return
+        if row[4] != 'pending' or row[3] != amount_minor:
+            raise ValueError('Payment is not eligible for confirmation')
+        if not provider_transaction_id:
+            raise ValueError('Provider receipt is required')
+        self.execute(
+            "UPDATE public.payment_records SET payment_status = 'confirmed', provider_transaction_id = %s, "
+            "confirmed_at = now(), callback_payload_sha256 = %s WHERE id = %s",
+            (provider_transaction_id, payload_hash, payment_id),
+        )
+        amount = major(amount_minor)
+        if row[2] == 'WITHDRAWAL_FEE':
+            fee, = self.one("SELECT fee_minor FROM public.application_quotes WHERE application_id = %s", (row[1],))
+            if fee != amount_minor:
+                raise ValueError('Confirmed fee does not match the quote')
+            self.transition(row[1], 'FEE_CONFIRMED', provider_transaction_id)
+            self.journal('fee:' + provider_transaction_id, (
+                LedgerEntry('cash', debit=amount), LedgerEntry('withdrawal_fee_income', credit=amount),
+            ))
+            self.transition(row[1], 'PROCESSING')
+            return
+        if row[2] == 'REPAYMENT':
+            self._allocate_repayment_payment(
+                payment_id, row[0], row[1], amount, provider_transaction_id,
+            )
+            return
+        raise ValueError('Unsupported payment purpose')
+
+    def _allocate_repayment_payment(self, payment_id, loan_id, application_id, amount, reference):
+        status, = self.one("SELECT status FROM public.loans WHERE id = %s FOR UPDATE", (loan_id,))
+        if status != 'ACTIVE':
+            raise ValueError('Loan is not active')
+        rows = self.execute(
+            "SELECT i.id, i.instalment_number, i.due_date, i.principal_minor, i.interest_minor, "
+            "COALESCE((SELECT SUM(a.principal_minor) FROM public.repayment_allocations a WHERE a.instalment_id = i.id), 0), "
+            "COALESCE((SELECT SUM(a.interest_minor) FROM public.repayment_allocations a WHERE a.instalment_id = i.id), 0) "
+            "FROM public.repayment_instalments i WHERE i.loan_id = %s ORDER BY i.instalment_number", (loan_id,),
+        ).fetchall()
+        ids = {r[1]: r[0] for r in rows}
+        balances = tuple(InstalmentBalance(
+            Instalment(r[1], date.fromisoformat(str(r[2])), major(r[3]), major(r[4])),
+            major(r[5]), major(r[6]),
+        ) for r in rows)
+        result = allocate_interest_first(amount, balances)
+        if result.unallocated:
+            raise ValueError('Payment exceeds outstanding balance; reconciliation required')
+        principal = interest = Decimal('0.00')
+        for allocation in result.allocations:
+            principal += allocation.principal
+            interest += allocation.interest
+            self.execute(
+                "INSERT INTO public.repayment_allocations (payment_id, instalment_id, principal_minor, interest_minor) "
+                "VALUES (%s,%s,%s,%s)",
+                (payment_id, ids[allocation.instalment_number], minor(allocation.principal), minor(allocation.interest)),
+            )
+        entries = [LedgerEntry('cash', debit=amount)]
+        if principal:
+            entries.append(LedgerEntry('principal_receivable', credit=principal))
+        if interest:
+            entries.append(LedgerEntry('interest_income', credit=interest))
+        self.journal('repayment:' + reference, tuple(entries))
+        if sum((b.instalment.amount_due - b.principal_paid - b.interest_paid for b in balances), Decimal('0')) == amount:
+            self.execute("UPDATE public.loans SET status = 'CLOSED' WHERE id = %s", (loan_id,))
+        self.execute(
+            "INSERT INTO public.notifications (id, application_id, event_type) VALUES (%s,%s,'REPAYMENT_RECORDED')",
+            (identifier(), application_id),
+        )
+
+    def payment(self, payment_id):
+        row = self.one(
+            "SELECT id, loan_id, application_id, purpose, amount_minor, external_reference, payment_status, "
+            "provider, provider_request_id, provider_transaction_id, confirmed_at, recorded_at "
+            "FROM public.payment_records WHERE id = %s", (payment_id,),
+        )
+        return self.payment_row(row)
+
     def record_confirmed_fee(self, application_id, amount, external_reference, *, key):
         """Record an independently confirmed fee. Never call from a client assertion."""
         amount = money(amount)
@@ -222,8 +498,8 @@ class LendingStore:
                 raise ValueError("Confirmed fee does not match the quote")
             self.transition(application_id, "FEE_CONFIRMED", external_reference)
             self.execute(
-                "INSERT INTO public.payment_records (id, application_id, purpose, amount_minor, external_reference) "
-                "VALUES (%s,%s,'WITHDRAWAL_FEE',%s,%s)", (payment_id, application_id, fee, external_reference),
+                "INSERT INTO public.payment_records (id, application_id, purpose, amount_minor, external_reference, payment_status) "
+                "VALUES (%s,%s,'WITHDRAWAL_FEE',%s,%s,'confirmed')", (payment_id, application_id, fee, external_reference),
             )
             self.journal("fee:" + external_reference, (
                 LedgerEntry("cash", debit=amount), LedgerEntry("withdrawal_fee_income", credit=amount),
@@ -297,8 +573,8 @@ class LendingStore:
             if result.unallocated:
                 raise ValueError("Payment exceeds outstanding balance; reconciliation required")
             self.execute(
-                "INSERT INTO public.payment_records (id, loan_id, application_id, purpose, amount_minor, external_reference) "
-                "VALUES (%s,%s,%s,'REPAYMENT',%s,%s)", (payment_id, loan_id, application_id, minor(amount), external_reference),
+                "INSERT INTO public.payment_records (id, loan_id, application_id, purpose, amount_minor, external_reference, payment_status) "
+                "VALUES (%s,%s,%s,'REPAYMENT',%s,%s,'confirmed')", (payment_id, loan_id, application_id, minor(amount), external_reference),
             )
             principal = interest = Decimal("0.00")
             for allocation in result.allocations:

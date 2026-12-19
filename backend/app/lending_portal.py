@@ -4,6 +4,7 @@ The application server supplies the established borrower and staff context.
 These operations do not register HTTP routes or establish caller identity.
 """
 
+from app.config import get_settings
 from app.database.views import LendingViews
 
 
@@ -18,6 +19,36 @@ class LendingPortal:
             "SELECT status, public_reference FROM public.loan_applications WHERE id = %s", (application_id,)
         )
         return dict(id=application_id, application_reference=reference, tracking_reference=reference, status=status)
+
+    def submit_application_for_auth(
+        self,
+        auth_user_id,
+        email,
+        full_name,
+        national_id_number,
+        amount,
+        details,
+        *,
+        key,
+    ):
+        """Provision a pending borrower and submit one application atomically.
+
+        The national ID is accepted only to calculate the keyed last-four HMAC;
+        the repository never writes the full value to the database or request
+        idempotency record.
+        """
+        borrower_id, account_status = self.store.provision_borrower(
+            auth_user_id=auth_user_id,
+            email=email,
+            full_name=full_name,
+            national_id_number=national_id_number,
+            last4_hmac_key=get_settings().id_last4_hmac_key,
+        )
+        if account_status in {"suspended", "disabled"}:
+            raise PermissionError("Borrower account unavailable")
+        result = self.submit_application(borrower_id, amount, details, key=key)
+        result["account_status"] = account_status
+        return result
 
     def review_application(self, application_id, decision, *, key):
         result = self.store.record_review_decision(application_id, decision, key=key)

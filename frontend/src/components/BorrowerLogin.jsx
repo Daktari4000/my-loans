@@ -1,10 +1,35 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase.js';
 
-export default function BorrowerLogin() {
+function safeRedirect(redirectTo) {
+  return typeof redirectTo === 'string'
+    && redirectTo.startsWith('/')
+    && !redirectTo.startsWith('//')
+    && !redirectTo.includes('\\')
+    ? redirectTo
+    : '/dashboard';
+}
+
+export default function BorrowerLogin({ redirectTo = '/dashboard' } = {}) {
   const [email, setEmail] = useState('');
   const [status, setStatus] = useState('');
   const [sending, setSending] = useState(false);
+  const target = safeRedirect(redirectTo);
+
+  useEffect(() => {
+    if (!supabase) return undefined;
+    let mounted = true;
+    supabase.auth.getSession().then(({ data }) => {
+      if (mounted && data.session) window.location.assign(target);
+    });
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (mounted && event === 'SIGNED_IN' && session) window.location.assign(target);
+    });
+    return () => {
+      mounted = false;
+      subscription.unsubscribe();
+    };
+  }, [target]);
 
   async function sendOtp(event) {
     event.preventDefault();
@@ -16,7 +41,10 @@ export default function BorrowerLogin() {
     setSending(true);
     const { error } = await supabase.auth.signInWithOtp({
       email: email.trim(),
-      options: { shouldCreateUser: true },
+      options: {
+        shouldCreateUser: true,
+        emailRedirectTo: new URL(target, window.location.origin).toString(),
+      },
     });
     setSending(false);
     setStatus(error ? 'Unable to send sign-in email. Please try again.' : 'Check your email for the secure sign-in link.');

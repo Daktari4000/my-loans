@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import BorrowerLogin from '../../components/BorrowerLogin.jsx';
+import { supabase } from '../../lib/supabase.js';
 import { getBorrowerView } from '../../services/api/borrowerViews.js';
 import { createLendingActionClient } from '../../services/api/lendingActions.js';
 import './borrower.css';
@@ -48,6 +50,7 @@ function currentPage() {
 
 export default function BorrowerDashboardPage() {
   const [active, setActiveState] = useState(currentPage);
+  const [authState, setAuthState] = useState('loading');
   function setActive(id) {
     if (!NAV.some(item => item.id === id)) return;
     setActiveState(id);
@@ -57,6 +60,25 @@ export default function BorrowerDashboardPage() {
     const onPopState = () => setActiveState(currentPage());
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
+  useEffect(() => {
+    if (!supabase) {
+      setAuthState('unconfigured');
+      return undefined;
+    }
+    let mounted = true;
+    supabase.auth.getSession().then(({ data, error }) => {
+      if (!mounted) return;
+      setAuthState(error || !data.session ? 'signed-out' : 'signed-in');
+    });
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (mounted) setAuthState(session ? 'signed-in' : 'signed-out');
+    });
+    return () => {
+      mounted = false;
+      subscription.unsubscribe();
+    };
   }, []);
   const [overview, setOverview] = useState(null);
   const [applications, setApplications] = useState([]);
@@ -74,6 +96,7 @@ export default function BorrowerDashboardPage() {
   const [notice, setNotice] = useState("");
   const [mobileNav, setMobileNav] = useState(false);
   const [repayAmount, setRepayAmount] = useState("");
+  const [repayPhone, setRepayPhone] = useState("");
   const [ticketSubject, setTicketSubject] = useState("");
   const [ticketMessage, setTicketMessage] = useState("");
   const postAction = useRef(createLendingActionClient());
@@ -100,7 +123,9 @@ export default function BorrowerDashboardPage() {
     finally { setLoading(false); }
   }
 
-  useEffect(() => { refresh(); }, []);
+  useEffect(() => {
+    if (authState === 'signed-in') refresh();
+  }, [authState]);
 
   async function runAction(path, payload, message) {
     if (actionBusy) return false;
@@ -153,7 +178,24 @@ export default function BorrowerDashboardPage() {
     try { setStatement(await getBorrowerView(`/loans/${encodeURIComponent(id)}/statement`)); }
     catch (e) { setError(e.message); }
   }
+  async function requestRepayment() {
+    const amount = Number(repayAmount);
+    if (!selectedLoan || !Number.isInteger(amount) || amount <= 0 || !repayPhone.trim()) {
+      setError("Enter a whole-KSh amount and the M-Pesa number to charge.");
+      return;
+    }
+    await runAction(`/loans/${encodeURIComponent(selectedLoan)}/payments/repayment`, {
+      amount, phone_number: repayPhone.trim(),
+    }, "M-Pesa prompt requested. The payment remains pending until Safaricom confirms it.");
+  }
+  async function signOut() {
+    if (supabase) await supabase.auth.signOut();
+  }
   const title = NAV.find(n => n.id === active)?.label || "Overview";
+
+  if (authState === 'loading') return <main className="main"><div className="loading">Checking your secure sign-in…</div></main>;
+  if (authState === 'unconfigured') return <main className="main"><div className="alert error">Secure sign-in is not configured.</div></main>;
+  if (authState === 'signed-out') return <BorrowerLogin redirectTo={window.location.pathname} />;
 
   return (
     <div className="app-shell">
@@ -161,7 +203,7 @@ export default function BorrowerDashboardPage() {
         <div className="brand"><div className="brand-mark">H</div><div><b>Hustler Loans</b><small>BORROWER PORTAL</small></div></div>
         <div className="nav-caption">YOUR ACCOUNT</div>
         <nav>{NAV.map(item => <button key={item.id} className={active === item.id ? "nav-item active" : "nav-item"} onClick={() => { setActive(item.id); setMobileNav(false); setNotice(""); }}><span>{item.icon}</span>{item.label}</button>)}</nav>
-        <div className="sidebar-bottom"><a className="signout" href="/">← Back to website</a></div>
+        <div className="sidebar-bottom"><a className="signout" href="/">← Back to website</a><button className="signout" type="button" onClick={signOut}>Sign out</button></div>
       </aside>
 
       <main className="main">
@@ -209,7 +251,7 @@ export default function BorrowerDashboardPage() {
             {selectedApplication ? <><div className="tracking-id"><small>APPLICATION TRACKING REFERENCE</small><strong>{selectedApplication.application_reference}</strong><Badge>{selectedApplication.status}</Badge></div><div className="timeline">{trackingEvents.length ? trackingEvents.map((ev,i)=><div className="event" key={`${ev.event_time}-${i}`}><i/><div><b>{String(ev.new_status || ev.event_type).replaceAll("_"," ")}</b><p>{ev.description || "Application status updated."}</p><small>{date(ev.event_time)}</small></div></div>) : <Empty>Application events have not been returned yet.</Empty>}</div></> : selectedTracking && loans.some(l=>l.id===selectedTracking) ? (()=>{const l=loans.find(x=>x.id===selectedTracking);return <div className="tracking-id"><small>LOAN ID / TRACKING NUMBER</small><strong>{l.loan_reference}</strong><Badge>{l.status}</Badge><p>Principal {money(l.principal)} · Outstanding {money(Number(l.outstanding_principal||0)+Number(l.outstanding_interest||0))}</p><p className="muted">Loan lifecycle status is supplied by the loan record. Detailed disbursement and repayment events are shown only where the backend exposes them.</p></div>})() : <Empty>Select a reference to see its progress.</Empty>}
           </section></>}
 
-          {active === "repayments" && <><div className="page-heading"><div><p className="eyebrow">PAYMENT SCHEDULES</p><h1>Repayments</h1><p className="muted">View scheduled instalments and request a payment through M-Pesa.</p></div></div><section className="panel"><label className="field-label">Choose loan<select value={selectedLoan} onChange={e => loadSchedule(e.target.value)}><option value="">Select loan</option>{loans.map(l=><option key={l.id} value={l.id}>{l.loan_reference}</option>)}</select></label>{selectedLoan && <><Table columns={["Due date", "Amount due", "Amount paid", "Remaining", "Status"]} rows={schedule} renderRow={(s,i)=><tr key={s.id || i}><td>{date(s.due_date)}</td><td>{money(s.amount_due)}</td><td>{money(s.amount_paid)}</td><td>{money(Number(s.amount_due||0)-Number(s.amount_paid||0))}</td><td><Badge>{s.status}</Badge></td></tr>}/><div className="repay-box"><input type="number" min="1" step="1" value={repayAmount} onChange={e=>setRepayAmount(e.target.value)} placeholder="Repayment amount (whole KSh)"/><button className="primary" disabled title="Payment requests are unavailable in this preview">Request M-Pesa prompt</button></div><small className="muted">A payment is not complete until confirmed by the payment provider.</small></>}</section></>}
+          {active === "repayments" && <><div className="page-heading"><div><p className="eyebrow">PAYMENT SCHEDULES</p><h1>Repayments</h1><p className="muted">View scheduled instalments and request a payment through M-Pesa.</p></div></div><section className="panel"><label className="field-label">Choose loan<select value={selectedLoan} onChange={e => loadSchedule(e.target.value)}><option value="">Select loan</option>{loans.map(l=><option key={l.id} value={l.id}>{l.loan_reference}</option>)}</select></label>{selectedLoan && <><Table columns={["Due date", "Amount due", "Amount paid", "Remaining", "Status"]} rows={schedule} renderRow={(s,i)=><tr key={s.id || i}><td>{date(s.due_date)}</td><td>{money(s.amount_due)}</td><td>{money(s.amount_paid)}</td><td>{money(Number(s.amount_due||0)-Number(s.amount_paid||0))}</td><td><Badge>{s.status}</Badge></td></tr>}/><div className="repay-box"><input type="tel" value={repayPhone} onChange={e=>setRepayPhone(e.target.value)} placeholder="M-Pesa number (07XX XXX XXX)"/><input type="number" min="1" step="1" value={repayAmount} onChange={e=>setRepayAmount(e.target.value)} placeholder="Repayment amount (whole KSh)"/><button className="primary" disabled={actionBusy} onClick={requestRepayment}>{actionBusy ? "Requesting…" : "Request M-Pesa prompt"}</button></div><small className="muted">A payment is not complete until confirmed by the payment provider.</small></>}</section></>}
 
           {active === "payments" && <><div className="page-heading"><div><p className="eyebrow">TRANSACTION HISTORY</p><h1>Payments</h1><p className="muted">View payment requests and their recorded statuses.</p></div></div><section className="panel"><Table columns={["Type", "Amount", "Reference", "Requested", "Status"]} rows={payments} renderRow={p=><tr key={p.id}><td>{p.request_type}</td><td>{money(p.amount)}</td><td>{p.external_reference || "Awaiting reference"}</td><td>{date(p.created_at)}</td><td><Badge>{p.status}</Badge></td></tr>}/></section></>}
 

@@ -8,9 +8,12 @@ create accounts from payment events.
 from fastapi import Depends
 
 from app.lending_portal import LendingPortal
-from app.lending_routes import BorrowerContext
-from app.security.dependencies import borrower_context, staff_context
-from app.security.permissions import OFFER_ROLES, READ_ROLES, REVIEW_ROLES, SUPPORT_ROLES, require_role
+from app.lending_routes import ApplicationContext, BorrowerContext
+from app.security.dependencies import application_context, borrower_context, payment_context, staff_context
+from app.security.permissions import (
+    FINANCE_ROLES, OFFER_ROLES, PAYMENT_READ_ROLES, PRICING_ROLES, READ_ROLES,
+    REVIEW_ROLES, STAFF_ADMIN_ROLES, SUPPORT_ROLES, require_role,
+)
 
 
 def borrower_lending_context(ctx=Depends(borrower_context)):
@@ -27,6 +30,18 @@ def borrower_lending_context(ctx=Depends(borrower_context)):
     )
 
 
+def application_lending_context(ctx=Depends(application_context)):
+    claims = ctx["claims"]
+    return ApplicationContext(
+        auth_user_id=claims["sub"],
+        email=claims.get("email"),
+    )
+
+
+def payment_lending_context(ctx=Depends(payment_context)):
+    return ctx
+
+
 def staff_lending_context(ctx=Depends(staff_context)):
     return require_role(ctx, READ_ROLES)
 
@@ -41,3 +56,19 @@ def staff_offer_context(ctx=Depends(staff_context)):
 
 def staff_support_context(ctx=Depends(staff_context)):
     return require_role(ctx, SUPPORT_ROLES)
+
+
+def staff_payment_read_context(ctx=Depends(staff_context)):
+    return require_role(ctx, PAYMENT_READ_ROLES)
+
+
+def staff_finance_context(ctx=Depends(staff_context)):
+    return require_role(ctx, FINANCE_ROLES)
+
+
+def staff_admin_context(ctx=Depends(staff_context)):
+    return require_role(ctx, STAFF_ADMIN_ROLES)
+
+
+def staff_pricing_context(ctx=Depends(staff_context)):
+    return require_role(ctx, PRICING_ROLES)
