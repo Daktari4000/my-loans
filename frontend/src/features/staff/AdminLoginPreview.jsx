@@ -25,8 +25,20 @@ export default function AdminLoginPreview() {
       try {
         const response = await fetchWithBearer('/api/v1/security/staff/me');
         if (response.ok) window.location.assign('/admin');
-        else await supabase.auth.signOut();
-      } catch { if (mounted) await supabase.auth.signOut(); }
+        else {
+          await supabase.auth.signOut();
+          if (mounted) {
+            setError(response.status === 403
+              ? 'Your email is verified, but it is not provisioned for the staff workspace.'
+              : 'We could not verify staff access. Try again or contact an administrator.');
+          }
+        }
+      } catch {
+        if (mounted) {
+          await supabase.auth.signOut();
+          setError('We could not verify staff access. Try again or contact an administrator.');
+        }
+      }
     });
     return () => { mounted = false; };
   }, []);
@@ -39,10 +51,23 @@ export default function AdminLoginPreview() {
     setBusy(true);
     const { error: signInError } = await supabase.auth.signInWithOtp({
       email: email.trim().toLowerCase(),
-      options: { emailRedirectTo: `${window.location.origin}/admin/login` },
+      options: {
+        shouldCreateUser: false,
+        emailRedirectTo: `${window.location.origin}/admin/login`,
+      },
     });
-    if (signInError) setError('We could not start the staff sign-in. Try again or contact an administrator.');
-    else setMessage('A secure sign-in link has been sent. Only provisioned, active staff can enter this workspace.');
+    if (signInError) {
+      const detail = `${signInError.message || ''}`.toLowerCase();
+      if (signInError.status === 429 || detail.includes('rate limit') || detail.includes('only request this after')) {
+        setError('Please wait a few seconds before requesting another sign-in link.');
+      } else if (detail.includes('redirect')) {
+        setError('This sign-in address is not allowed for the local application. Contact an administrator.');
+      } else if (detail.includes('otp_disabled') || detail.includes('signups not allowed')) {
+        setError('Use the provisioned administrator email. New staff accounts cannot be registered here.');
+      } else {
+        setError('We could not start the staff sign-in. Try again or contact an administrator.');
+      }
+    } else setMessage('A secure sign-in link has been sent. Only provisioned, active staff can enter this workspace.');
     setBusy(false);
   }
 

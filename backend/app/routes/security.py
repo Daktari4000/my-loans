@@ -1,13 +1,11 @@
 from fastapi import APIRouter, Depends, HTTPException
-from uuid import UUID
 from supabase import Client
 
 from app.config import get_settings
-from app.schemas.security import IdentityResult, LastFourInput, ProfileResult, StaffProvisionInput, StaffStatusInput
+from app.schemas.security import IdentityResult, LastFourInput, ProfileResult, StaffStatusInput
 from app.security.audit import record_event
 from app.security.dependencies import borrower_context, current_claims, get_db, staff_context
 from app.security.id_check import matches
-from app.security.permissions import STAFF_ADMIN_ROLES, require_role
 
 router = APIRouter(prefix="/security", tags=["security"])
 
@@ -30,25 +28,12 @@ def staff_me(ctx=Depends(staff_context)):
     return {"staff_id": row["id"], "email": row["email"], "role": row["role"], "status": row["status"]}
 
 
-@router.post("/staff")
-def provision_staff(payload: StaffProvisionInput, ctx=Depends(staff_context)):
-    require_role(ctx, STAFF_ADMIN_ROLES)
-    try:
-        auth_user_id = str(UUID(payload.auth_user_id))
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail="auth_user_id must be a UUID") from exc
-    try:
-        row = ctx["db"].table("staff_members").insert({
-            "auth_user_id": auth_user_id,
-            "email": payload.email.strip().lower(),
-            "role": payload.role,
-            "status": "invited",
-        }).execute().data
-    except Exception as exc:
-        raise HTTPException(status_code=409, detail="Staff member could not be provisioned") from exc
-    record_event(ctx["db"], ctx["claims"]["sub"], "staff_provisioned", "success",
-                 {"staff_id": row[0].get("id") if row else None, "role": payload.role})
-    return {"data": row[0] if row else None}
+@router.post("/staff", status_code=403)
+def provision_staff():
+    raise HTTPException(
+        status_code=403,
+        detail="Staff registration is disabled; the single staff account is provisioned through a controlled deployment operation",
+    )
 
 
 @router.post("/staff/{staff_id}/status")
