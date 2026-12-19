@@ -51,7 +51,10 @@ export default function AdminLoginPreview() {
     setBusy(true);
     const { error: signInError } = await supabase.auth.signInWithOtp({
       email: email.trim().toLowerCase(),
-      options: { emailRedirectTo: `${window.location.origin}/admin/login` },
+      options: {
+        shouldCreateUser: false,
+        emailRedirectTo: `${window.location.origin}/admin/login`,
+      },
     });
     if (signInError) {
       const detail = `${signInError.message || ''}`.toLowerCase();
