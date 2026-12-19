@@ -62,6 +62,8 @@ export default function AdminLoginPreview() {
         setError('Please wait a few seconds before requesting another sign-in link.');
       } else if (detail.includes('redirect')) {
         setError('This sign-in address is not allowed for the local application. Contact an administrator.');
+      } else if (detail.includes('otp_disabled') || detail.includes('signups not allowed')) {
+        setError('Use the provisioned administrator email. New staff accounts cannot be registered here.');
       } else {
         setError('We could not start the staff sign-in. Try again or contact an administrator.');
       }
