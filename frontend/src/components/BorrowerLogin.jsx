@@ -15,6 +15,7 @@ export default function BorrowerLogin({ redirectTo = '/dashboard' } = {}) {
   const [status, setStatus] = useState('');
   const [sending, setSending] = useState(false);
   const target = safeRedirect(redirectTo);
+  const isApplicationEntry = target === '/application';
 
   useEffect(() => {
     if (!supabase) return undefined;
@@ -42,12 +43,18 @@ export default function BorrowerLogin({ redirectTo = '/dashboard' } = {}) {
     const { error } = await supabase.auth.signInWithOtp({
       email: email.trim(),
       options: {
-        shouldCreateUser: true,
+        // New borrower identities can only begin from the application journey.
+        // Dashboard/account sign-in must never create an account as a side effect.
+        shouldCreateUser: isApplicationEntry,
         emailRedirectTo: new URL(target, window.location.origin).toString(),
       },
     });
     setSending(false);
-    setStatus(error ? 'Unable to send sign-in email. Please try again.' : 'Check your email for the secure sign-in link.');
+    setStatus(error
+      ? (isApplicationEntry
+        ? 'Unable to start the borrower application sign-in. Please try again.'
+        : 'No borrower account is registered for this email. Start from Apply for a loan to begin.')
+      : 'Check your email for the secure sign-in link.');
   }
 
   return (

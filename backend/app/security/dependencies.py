@@ -23,14 +23,25 @@ def current_claims(credentials: HTTPAuthorizationCredentials | None = Depends(be
     return verify_access_token(credentials.credentials)
 
 
-def application_context(claims=Depends(current_claims)):
+def application_context(claims=Depends(current_claims), db=Depends(get_db)):
     """Allow a verified Supabase user to submit the first application.
 
     This intentionally does not require an existing active borrower profile:
     the application transaction provisions a pending profile from the verified
-    Auth subject. Account reads and other borrower actions use borrower_context
-    below and remain active-account-only.
+    Auth subject. Staff identities are excluded so a staff account cannot be
+    converted into a borrower by posting to the public application route.
+    Account reads and other borrower actions use borrower_context below and
+    remain active-account-only.
     """
+    staff = (
+        db.table("staff_members")
+        .select("id,status")
+        .eq("auth_user_id", claims["sub"])
+        .maybe_single()
+        .execute()
+    ).data
+    if staff:
+        raise HTTPException(status_code=403, detail="Staff accounts cannot submit borrower applications")
     return {"claims": claims}
 
 

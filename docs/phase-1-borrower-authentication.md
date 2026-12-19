@@ -35,9 +35,16 @@ role supplied by the browser.
    `account_status = 'pending'`, and creates the application in the same
    database transaction. A repeated Auth UUID or idempotency key returns the
    original result rather than creating a second profile or application.
-7. Pending users receive the application result but cannot use the borrower
+7. New borrower identities may be created only from the `/application` entry
+   flow. The general `/login` and `/dashboard` entry points use
+   `shouldCreateUser: false`, so an unknown email cannot create an orphaned
+   Auth account by attempting to sign in there.
+8. Staff identities are rejected by the first-application API guard. An admin
+   session therefore cannot be converted into a borrower by posting directly
+   to the public application endpoint.
+9. Pending users receive the application result but cannot use the borrower
    dashboard. Suspended and disabled profiles are denied with a safe `403`.
-8. The borrower dashboard resolves `/api/v1/security/me` before loading borrower
+10. The borrower dashboard resolves `/api/v1/security/me` before loading borrower
    data. An active staff identity is redirected to `/admin`; a pending,
    suspended, disabled or otherwise unassociated identity receives an explicit
    application/account-state message instead of a misleading preview-service
@@ -74,6 +81,10 @@ The following checks were read-only:
   privileges used by the API.
 - Hosted security, performance, and health issue checks returned no warnings.
 - This implementation did not apply, alter, or replay any Supabase migration.
+- The Auth cleanup leaves only the provisioned `info@agapehaven.online` staff
+  identity and its single active `super_admin` mapping. Previously created
+  non-admin Auth identities were revoked/removed; no borrower profile was
+  attached to either identity, and no admin route or staff mapping was changed.
 
 The untracked local migration history contains an older candidate that refers
 to `national_id_number`. It must not be replayed against the hosted project.
@@ -94,7 +105,8 @@ reviewed, and explicitly approved before it is applied.
 - `frontend/src/lib/supabase.js` and
   `frontend/src/lib/authenticatedFetch.js`: session and Bearer-token helpers.
 - `frontend/src/components/BorrowerLogin.jsx`, `ApplicationPage.jsx`, and
-  `BorrowerDashboard.jsx`: sign-in gates, safe redirects, and sign-out.
+  `BorrowerDashboard.jsx`: sign-in gates, safe redirects, borrower-entry
+  sequencing, and sign-out.
 - `frontend/src/services/api/borrowerViews.js` and `lendingActions.js`:
   protected API requests and idempotent submission retries.
 - `frontend/src/markup/application.js` and `frontend/src/components/SiteFooter.jsx`:
