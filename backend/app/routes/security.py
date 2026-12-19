@@ -9,6 +9,9 @@ from app.security.id_check import matches
 
 router = APIRouter(prefix="/security", tags=["security"])
 
+BORROWER_TERMS_VERSION = "2026-03"
+BORROWER_PRIVACY_VERSION = "2026-03"
+
 
 @router.get("/me", response_model=ProfileResult)
 def me(claims=Depends(current_claims), db: Client = Depends(get_db)):
@@ -34,6 +37,39 @@ def provision_staff():
         status_code=403,
         detail="Staff registration is disabled; the single staff account is provisioned through a controlled deployment operation",
     )
+
+
+@router.post("/borrower/policy-acceptance")
+def record_borrower_policy_acceptance(claims=Depends(current_claims), db: Client = Depends(get_db)):
+    """Record the borrower-only terms/privacy acknowledgement server-side.
+
+    The browser checkbox is a presentation gate, not an authentication factor.
+    This endpoint is called only after Supabase has issued a valid access token,
+    and staff identities are explicitly excluded from the borrower record.
+    """
+    uid = claims["sub"]
+    staff = db.table("staff_members").select("id").eq("auth_user_id", uid).maybe_single().execute().data
+    if staff:
+        record_event(db, uid, "borrower_terms_privacy_acceptance", "denied", {
+            "scope": "borrower_sign_in",
+            "reason": "staff_identity",
+        })
+        raise HTTPException(status_code=403, detail="Borrower policy acceptance is unavailable for staff accounts")
+
+    record_event(db, uid, "borrower_terms_privacy_acceptance", "success", {
+        "scope": "borrower_sign_in",
+        "terms_version": BORROWER_TERMS_VERSION,
+        "privacy_version": BORROWER_PRIVACY_VERSION,
+        "terms_path": "/compliance/terms",
+        "privacy_path": "/compliance/privacy",
+    })
+    return {
+        "data": {
+            "accepted": True,
+            "terms_version": BORROWER_TERMS_VERSION,
+            "privacy_version": BORROWER_PRIVACY_VERSION,
+        }
+    }
 
 
 @router.post("/staff/{staff_id}/status")

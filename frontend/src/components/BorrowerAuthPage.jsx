@@ -1,9 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { supabase } from '../lib/supabase.js';
+import { fetchWithBearer } from '../lib/authenticatedFetch.js';
 import './borrower-auth.css';
 
 const MIN_PASSWORD_LENGTH = 12;
 const mobilePattern = /^(?:0[17]\d{8}|\+254[17]\d{8})$/;
+const TERMS_URL = '/compliance/terms';
+const PRIVACY_URL = '/compliance/privacy';
 
 function safeRedirect(redirectTo) {
   return typeof redirectTo === 'string'
@@ -31,6 +34,17 @@ function friendlyAuthError(error, fallback) {
   return fallback;
 }
 
+async function recordBorrowerPolicyAcceptance() {
+  const response = await fetchWithBearer('/api/v1/security/borrower/policy-acceptance', {
+    method: 'POST',
+  });
+  if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) {
+    throw new Error('Policy acceptance could not be recorded.');
+  }
+  const payload = await response.json();
+  if (!payload?.data?.accepted) throw new Error('Policy acceptance could not be recorded.');
+}
+
 export default function BorrowerAuthPage({ mode: initialMode = 'signin', redirectTo = '/dashboard' } = {}) {
   const recoveryMode = new URLSearchParams(window.location.search).get('mode') === 'update-password';
   const [mode, setMode] = useState(recoveryMode ? 'update' : initialMode);
@@ -41,6 +55,10 @@ export default function BorrowerAuthPage({ mode: initialMode = 'signin', redirec
   const [confirmPassword, setConfirmPassword] = useState('');
   const [feedback, setFeedback] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [policyAccepted, setPolicyAccepted] = useState(false);
+  const [consentAttempted, setConsentAttempted] = useState(false);
+  const policyCheckboxRef = useRef(null);
+  const consentPendingRef = useRef(false);
   const target = safeRedirect(redirectTo);
 
   useEffect(() => {
@@ -58,7 +76,9 @@ export default function BorrowerAuthPage({ mode: initialMode = 'signin', redirec
         setMode('update');
         return;
       }
-      if (event === 'SIGNED_IN' && session && mode !== 'update') window.location.assign(target);
+      if (event === 'SIGNED_IN' && session && mode !== 'update' && !consentPendingRef.current) {
+        window.location.assign(target);
+      }
     });
 
     return () => {
@@ -72,6 +92,13 @@ export default function BorrowerAuthPage({ mode: initialMode = 'signin', redirec
     setFeedback(null);
     setPassword('');
     setConfirmPassword('');
+    setPolicyAccepted(false);
+    setConsentAttempted(false);
+  }
+
+  function requirePolicyAcceptance() {
+    setConsentAttempted(true);
+    requestAnimationFrame(() => policyCheckboxRef.current?.focus());
   }
 
   function validatePassword() {
@@ -85,6 +112,11 @@ export default function BorrowerAuthPage({ mode: initialMode = 'signin', redirec
   async function submit(event) {
     event.preventDefault();
     setFeedback(null);
+
+    if (mode === 'signin' && !policyAccepted) {
+      requirePolicyAcceptance();
+      return;
+    }
 
     if (!supabase) {
       setFeedback({ type: 'error', text: 'Sign-in is temporarily unavailable. Please try again later.' });
@@ -153,11 +185,21 @@ export default function BorrowerAuthPage({ mode: initialMode = 'signin', redirec
       }
 
       if (mode === 'signin') {
+        consentPendingRef.current = true;
         const { error } = await supabase.auth.signInWithPassword({ email: normalizedEmail, password });
         if (error) {
+          consentPendingRef.current = false;
           setFeedback({ type: 'error', text: friendlyAuthError(error, 'We could not sign you in. Check your details and try again.') });
         } else {
-          window.location.assign(target);
+          try {
+            await recordBorrowerPolicyAcceptance();
+            window.location.assign(target);
+          } catch {
+            await supabase.auth.signOut();
+            setFeedback({ type: 'error', text: 'We could not record your agreement. Please try again.' });
+          } finally {
+            consentPendingRef.current = false;
+          }
         }
         return;
       }
@@ -190,6 +232,7 @@ export default function BorrowerAuthPage({ mode: initialMode = 'signin', redirec
   }
 
   const isSignup = mode === 'signup';
+  const isSignin = mode === 'signin';
   const isForgot = mode === 'forgot';
   const isUpdate = mode === 'update';
   const title = isSignup ? 'Create your account'
@@ -305,11 +348,38 @@ export default function BorrowerAuthPage({ mode: initialMode = 'signin', redirec
               <small className="borrower-auth-hint">Use at least {MIN_PASSWORD_LENGTH} characters.</small>
             </>}
 
+            {isSignin && <div className="borrower-auth-policy">
+              <label htmlFor="borrower-policy-consent">
+                <input
+                  ref={policyCheckboxRef}
+                  id="borrower-policy-consent"
+                  type="checkbox"
+                  checked={policyAccepted}
+                  aria-describedby={consentAttempted && !policyAccepted ? 'borrower-policy-consent-error' : undefined}
+                  onChange={(event) => {
+                    setPolicyAccepted(event.target.checked);
+                    setConsentAttempted(false);
+                    setFeedback(null);
+                  }}
+                />
+                <span>I have read and agree to the <a href={TERMS_URL}>Terms and Conditions</a> and <a href={PRIVACY_URL}>Privacy Policy</a>.</span>
+              </label>
+              <small className="borrower-auth-policy-hint">Required before sign-in.</small>
+              {consentAttempted && !policyAccepted && <p id="borrower-policy-consent-error" className="borrower-auth-policy-error" role="alert">Please tick the checkbox to agree before signing in.</p>}
+            </div>}
+
             {mode === 'signin' && <button className="borrower-auth-link" type="button" onClick={() => switchMode('forgot')}>Forgot your password?</button>}
-            <button className="borrower-auth-submit" type="submit" disabled={busy}>
-              {busy ? 'Please wait…' : isSignup ? 'Create your account' : isForgot ? 'Send reset link' : isUpdate ? 'Update password' : 'Sign in'}
-              <span aria-hidden="true">→</span>
-            </button>
+            <div
+              className="borrower-auth-submit-wrap"
+              onClick={() => {
+                if (isSignin && !policyAccepted && !busy) requirePolicyAcceptance();
+              }}
+            >
+              <button className="borrower-auth-submit" type="submit" disabled={busy || (isSignin && !policyAccepted)}>
+                {busy ? 'Please wait…' : isSignup ? 'Create your account' : isForgot ? 'Send reset link' : isUpdate ? 'Update password' : 'Sign in'}
+                <span aria-hidden="true">→</span>
+              </button>
+            </div>
             {feedback && <p className={`borrower-auth-feedback ${feedback.type}`} role={feedback.type === 'error' ? 'alert' : 'status'}>{feedback.text}</p>}
           </form>
 

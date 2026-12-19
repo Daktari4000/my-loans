@@ -51,6 +51,15 @@ role supplied by the browser.
    suspended, disabled or otherwise unassociated identity receives an explicit
    application/account-state message instead of a misleading preview-service
    error.
+11. The borrower sign-in form starts with an unchecked Terms and Conditions /
+    Privacy Policy checkbox. The `Sign in` button is disabled until the borrower
+    ticks it; a submit attempt without acceptance focuses the checkbox and shows
+    a clear error. The links open `/compliance/terms` and `/compliance/privacy`.
+12. After Supabase password authentication succeeds, the frontend calls the
+    server-only `/api/v1/security/borrower/policy-acceptance` endpoint. The API
+    rejects staff identities, writes the borrower acknowledgement to the
+    existing restricted `security_audit_events` table with server-controlled
+    policy revisions and paths, and only then allows the redirect to continue.
 
 ## Identity and data handling
 
@@ -64,6 +73,12 @@ role supplied by the browser.
 - The flow does not collect a dashboard PIN, SMS OTP, M-Pesa PIN, STK payment
   code, or other payment credential. Supabase Auth handles the borrower
   password and the application never persists it.
+- The Terms and Conditions / Privacy Policy checkbox is a borrower sign-in
+  acknowledgement only. It is not email verification, does not replace
+  Supabase Auth, and is not displayed on the staff/admin route.
+- Consent audit records contain the authenticated user ID, server timestamp,
+  scope, policy revisions, and canonical document paths. The browser does not
+  write to the audit table directly and cannot choose the recorded revisions.
 - Audit metadata redacts password, PIN, OTP, token, authorization, and National
   ID-shaped values before persistence.
 
@@ -113,8 +128,10 @@ reviewed, and explicitly approved before it is applied.
   `frontend/src/lib/authenticatedFetch.js`: session and Bearer-token helpers.
 - `frontend/src/components/BorrowerAuthPage.jsx`, `BorrowerLogin.jsx`,
   `ApplicationPage.jsx`, and `BorrowerDashboard.jsx`: password sign-up,
-  sign-in, password recovery, safe redirects, borrower-entry sequencing, and
-  sign-out.
+  sign-in, mandatory borrower policy acknowledgement, password recovery, safe
+  redirects, borrower-entry sequencing, and sign-out.
+- `backend/app/routes/security.py`: borrower-only policy acceptance endpoint
+  backed by the restricted security audit table.
 - `frontend/src/services/api/borrowerViews.js` and `lendingActions.js`:
   protected API requests and idempotent submission retries.
 - `frontend/src/markup/application.js` and `frontend/src/components/SiteFooter.jsx`:
@@ -152,10 +169,14 @@ navigation left unchanged. The admin route remains on its separate provisioned
 staff sign-in flow.
 
 This integration added no database schema objects and required no new
-migration. The live borrower authorization fields and backend endpoint were
-verified before the frontend gate was connected. The password registration
-page uses Supabase Auth's existing email/password capability; no password or
-credential column was added to public tables.
+migration. The existing restricted `security_audit_events` table already
+provides the server-only audit boundary for the acknowledgement. The live
+borrower authorization fields and backend endpoint were verified before the
+frontend gate was connected. The password registration page uses Supabase
+Auth's existing email/password capability; no password or credential column
+was added to public tables. The current policy revision recorded by the
+endpoint is `2026-03`; update that server-controlled revision only when the
+published legal documents are formally revised and approved.
 
 Before production enablement, reconcile the local migration files with the
 hosted migration history, configure a reviewed staff activation workflow for
@@ -167,10 +188,11 @@ user. No production borrower data was created by this work.
 The following checks passed during implementation:
 
 ```text
-backend: 58 passed, 4 existing pytest collection warnings
+backend: 60 passed, 4 existing pytest collection warnings
 frontend request tests: 3 passed
 frontend production build: passed
 rendered UI smoke check: /signup, /login recovery, and /admin/login verified locally
+policy acceptance tests: borrower record succeeds; staff record is rejected
 git diff --check: passed
 ```
 

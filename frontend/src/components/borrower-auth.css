@@ -1,5 +1,6 @@
 .borrower-auth-page {
   --auth-gold: #d6b65f;
+  --auth-forest: #1d7a4d;
   --auth-cream: #f2eee5;
   --auth-muted: #a5adba;
   min-height: 100vh;
@@ -84,8 +85,17 @@
 .borrower-auth-section-label.password-label { margin-top: 14px; }
 .borrower-auth-hint { margin-top: -4px; color: var(--auth-muted); font-size: 11px; }
 .borrower-auth-link { justify-self: end; border: 0; padding: 0; color: var(--auth-gold); background: transparent; font-size: 12px; cursor: pointer; }
-.borrower-auth-submit { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 48px; margin-top: 7px; border: 0; border-radius: 8px; background: linear-gradient(110deg, #c4a044, #efd28a); color: #17140d; font: 700 15px Outfit, Arial, sans-serif; cursor: pointer; }
-.borrower-auth-submit:disabled { cursor: wait; opacity: .7; }
+.borrower-auth-policy { display: grid; gap: 6px; margin-top: 11px; }
+.borrower-auth-policy label { display: flex; align-items: flex-start; gap: 10px; margin-top: 0; color: #d8dce2; font-size: 12px; font-weight: 400; line-height: 1.55; }
+.borrower-auth-policy input { flex: 0 0 auto; width: 18px; height: 18px; margin: 1px 0 0; padding: 0; accent-color: var(--auth-forest); cursor: pointer; }
+.borrower-auth-policy input:focus-visible { border-color: var(--auth-forest); box-shadow: 0 0 0 3px rgba(29, 122, 77, .22); }
+.borrower-auth-policy a { color: var(--auth-gold); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
+.borrower-auth-policy-hint { color: var(--auth-muted); font-size: 11px; }
+.borrower-auth-policy-error { margin: 0; color: #f08b8b; font-size: 12px; line-height: 1.5; }
+.borrower-auth-submit-wrap { position: relative; margin-top: 7px; }
+.borrower-auth-submit { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 48px; border: 0; border-radius: 8px; background: linear-gradient(110deg, #c4a044, #efd28a); color: #17140d; font: 700 15px Outfit, Arial, sans-serif; cursor: pointer; }
+.borrower-auth-submit-wrap .borrower-auth-submit:disabled { pointer-events: none; }
+.borrower-auth-submit:disabled { cursor: not-allowed; opacity: .58; filter: saturate(.7); }
 .borrower-auth-feedback { margin: 4px 0 0; font-size: 13px; line-height: 1.5; }
 .borrower-auth-feedback.error { color: #f08b8b; }
 .borrower-auth-feedback.success { color: #65d39a; }

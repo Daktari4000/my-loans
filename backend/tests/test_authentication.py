@@ -8,6 +8,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import HTTPException
 from fastapi.security import HTTPAuthorizationCredentials
 
+from app.routes.security import record_borrower_policy_acceptance
 from app.security import dependencies
 from app.security import jwt as jwt_module
 
@@ -150,3 +151,52 @@ def test_active_borrower_context_resolves_only_the_auth_subject():
     )
     assert context["profile"]["id"] == "borrower-1"
     assert context["claims"]["sub"] == USER_ID
+
+
+class InsertQuery:
+    def __init__(self, events):
+        self.events = events
+
+    def insert(self, payload):
+        self.events.append(payload)
+        return self
+
+    def execute(self):
+        return SimpleNamespace(data=[])
+
+
+class PolicyAuditDatabase:
+    def __init__(self, staff=None):
+        self.staff = staff
+        self.events = []
+
+    def table(self, name):
+        if name == "staff_members":
+            return Query(self.staff)
+        if name == "security_audit_events":
+            return InsertQuery(self.events)
+        raise AssertionError(f"unexpected table: {name}")
+
+
+def test_borrower_policy_acceptance_is_recorded_with_server_controlled_versions():
+    db = PolicyAuditDatabase()
+
+    result = record_borrower_policy_acceptance(claims={"sub": USER_ID}, db=db)
+
+    assert result["data"]["accepted"] is True
+    assert result["data"]["terms_version"] == "2026-03"
+    assert db.events[0]["actor_user_id"] == USER_ID
+    assert db.events[0]["event_type"] == "borrower_terms_privacy_acceptance"
+    assert db.events[0]["outcome"] == "success"
+    assert db.events[0]["metadata"]["terms_path"] == "/compliance/terms"
+    assert db.events[0]["metadata"]["privacy_path"] == "/compliance/privacy"
+
+
+def test_staff_cannot_create_a_borrower_policy_acceptance_record():
+    with pytest.raises(HTTPException) as error:
+        record_borrower_policy_acceptance(
+            claims={"sub": USER_ID},
+            db=PolicyAuditDatabase(staff={"id": "staff-1"}),
+        )
+
+    assert error.value.status_code == 403
