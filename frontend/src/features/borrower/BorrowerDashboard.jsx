@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import BorrowerLogin from '../../components/BorrowerLogin.jsx';
+import { supabase } from '../../lib/supabase.js';
 import { getBorrowerView } from '../../services/api/borrowerViews.js';
 import { createLendingActionClient } from '../../services/api/lendingActions.js';
 import './borrower.css';
@@ -48,6 +50,7 @@ function currentPage() {
 
 export default function BorrowerDashboardPage() {
   const [active, setActiveState] = useState(currentPage);
+  const [authState, setAuthState] = useState('loading');
   function setActive(id) {
     if (!NAV.some(item => item.id === id)) return;
     setActiveState(id);
@@ -57,6 +60,25 @@ export default function BorrowerDashboardPage() {
     const onPopState = () => setActiveState(currentPage());
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
+  useEffect(() => {
+    if (!supabase) {
+      setAuthState('unconfigured');
+      return undefined;
+    }
+    let mounted = true;
+    supabase.auth.getSession().then(({ data, error }) => {
+      if (!mounted) return;
+      setAuthState(error || !data.session ? 'signed-out' : 'signed-in');
+    });
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (mounted) setAuthState(session ? 'signed-in' : 'signed-out');
+    });
+    return () => {
+      mounted = false;
+      subscription.unsubscribe();
+    };
   }, []);
   const [overview, setOverview] = useState(null);
   const [applications, setApplications] = useState([]);
@@ -100,7 +122,9 @@ export default function BorrowerDashboardPage() {
     finally { setLoading(false); }
   }
 
-  useEffect(() => { refresh(); }, []);
+  useEffect(() => {
+    if (authState === 'signed-in') refresh();
+  }, [authState]);
 
   async function runAction(path, payload, message) {
     if (actionBusy) return false;
@@ -153,7 +177,14 @@ export default function BorrowerDashboardPage() {
     try { setStatement(await getBorrowerView(`/loans/${encodeURIComponent(id)}/statement`)); }
     catch (e) { setError(e.message); }
   }
+  async function signOut() {
+    if (supabase) await supabase.auth.signOut();
+  }
   const title = NAV.find(n => n.id === active)?.label || "Overview";
+
+  if (authState === 'loading') return <main className="main"><div className="loading">Checking your secure sign-in…</div></main>;
+  if (authState === 'unconfigured') return <main className="main"><div className="alert error">Secure sign-in is not configured.</div></main>;
+  if (authState === 'signed-out') return <BorrowerLogin redirectTo={window.location.pathname} />;
 
   return (
     <div className="app-shell">
@@ -161,7 +192,7 @@ export default function BorrowerDashboardPage() {
         <div className="brand"><div className="brand-mark">H</div><div><b>Hustler Loans</b><small>BORROWER PORTAL</small></div></div>
         <div className="nav-caption">YOUR ACCOUNT</div>
         <nav>{NAV.map(item => <button key={item.id} className={active === item.id ? "nav-item active" : "nav-item"} onClick={() => { setActive(item.id); setMobileNav(false); setNotice(""); }}><span>{item.icon}</span>{item.label}</button>)}</nav>
-        <div className="sidebar-bottom"><a className="signout" href="/">← Back to website</a></div>
+        <div className="sidebar-bottom"><a className="signout" href="/">← Back to website</a><button className="signout" type="button" onClick={signOut}>Sign out</button></div>
       </aside>
 
       <main className="main">

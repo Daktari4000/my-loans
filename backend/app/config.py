@@ -3,6 +3,7 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -19,10 +20,23 @@ class Settings(BaseSettings):
     cors_origins: str = 'http://localhost:5173,http://localhost:3000'
 
     database_url: str = ''
-    supabase_url: str = ''
-    supabase_publishable_key: str = ''
+    supabase_url: str = Field(
+        default='',
+        validation_alias=AliasChoices('SUPABASE_URL', 'NEXT_PUBLIC_SUPABASE_URL', 'VITE_SUPABASE_URL'),
+    )
+    supabase_publishable_key: str = Field(
+        default='',
+        validation_alias=AliasChoices(
+            'SUPABASE_PUBLISHABLE_KEY',
+            'NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY',
+            'VITE_SUPABASE_PUBLISHABLE_KEY',
+        ),
+    )
     supabase_secret_key: str = ''
-    supabase_service_role_key: str = ''
+    supabase_service_role_key: str = Field(
+        default='',
+        validation_alias=AliasChoices('SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_SECRET_KEY'),
+    )
     supabase_jwt_issuer: str = ''
     supabase_jwt_audience: str = 'authenticated'
     id_last4_hmac_key: str = ''
@@ -42,6 +56,16 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(',') if origin.strip()]
+
+    @property
+    def resolved_supabase_jwt_issuer(self) -> str:
+        """Return the exact issuer expected from Supabase access tokens."""
+        explicit = self.supabase_jwt_issuer.strip().rstrip('/')
+        if explicit:
+            return explicit
+        if self.supabase_url.strip():
+            return f'{self.supabase_url.strip().rstrip('/')}/auth/v1'
+        return ''
 
 
 @lru_cache

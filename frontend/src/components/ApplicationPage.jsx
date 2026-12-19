@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import HtmlMarkup from './HtmlMarkup.jsx';
+import BorrowerLogin from './BorrowerLogin.jsx';
 import { getLoanQuote } from '../services/api/pricing.js';
 import { createLendingActionClient } from '../services/api/lendingActions.js';
+import { supabase } from '../lib/supabase.js';
 import { applicationWizardMarkup } from '../markup/application.js';
 
 function formatShillings(amount) {
@@ -12,9 +14,35 @@ export default function ApplicationPage({ amount, fee }) {
   const wizardRef = useRef(null);
   const [error, setError] = useState('');
   const [submittedApplication, setSubmittedApplication] = useState(null);
+  const [authState, setAuthState] = useState('loading');
   const postAction = useRef(createLendingActionClient());
 
   useEffect(() => {
+    if (!supabase) {
+      setAuthState('unconfigured');
+      return undefined;
+    }
+    let mounted = true;
+    supabase.auth.getSession().then(({ data, error: sessionError }) => {
+      if (!mounted) return;
+      if (sessionError) {
+        setError('Authentication is unavailable. Please sign in again.');
+        setAuthState('signed-out');
+        return;
+      }
+      setAuthState(data.session ? 'signed-in' : 'signed-out');
+    });
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (mounted) setAuthState(session ? 'signed-in' : 'signed-out');
+    });
+    return () => {
+      mounted = false;
+      subscription.unsubscribe();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (authState !== 'signed-in') return undefined;
     const wizard = wizardRef.current?.querySelector('.wizard-wrap');
     if (!wizard) return undefined;
 
@@ -121,8 +149,6 @@ export default function ApplicationPage({ amount, fee }) {
         if ((field.id === 'application-id-check' || field.previousElementSibling?.textContent?.includes('National ID')) && !/^\d{6,10}$/.test(value)) {
           return showInvalid(field, 'Enter a National ID number using 6 to 10 digits.');
         }
-        if (field.type === 'password' && !/^\d{4}$/.test(value)) return showInvalid(field, 'Enter a four-digit PIN.');
-        if (field.placeholder?.includes('6-digit OTP') && !/^\d{6}$/.test(value)) return showInvalid(field, 'Enter the six-digit verification code.');
       }
       return true;
     }
@@ -144,10 +170,13 @@ export default function ApplicationPage({ amount, fee }) {
       const fields = (step) => [...wizard.querySelectorAll(
         '.wiz-step-panel[data-panel="' + step + '"] select, .wiz-step-panel[data-panel="' + step + '"] input, .wiz-step-panel[data-panel="' + step + '"] textarea'
       )];
+      const identity = fields(1);
       const loan = fields(2);
       const business = fields(3);
       const payment = fields(5);
       const value = (field) => field?.value.trim() || '';
+      const fullName = value(wizard.querySelector('#application-full-name')) || value(identity[0]);
+      const nationalId = value(wizard.querySelector('#application-national-id')) || value(identity[1]);
       if (reviewedPrincipal === null || reviewedPrincipal !== Number(value(loan[1]))) {
         setError('Please wait for a valid loan quote before submitting. Return to the loan details to try again.');
         return;
@@ -157,13 +186,19 @@ export default function ApplicationPage({ amount, fee }) {
         business_type: value(business[0]), county: value(business[1]),
         years_in_business: value(business[2]), monthly_income: value(business[3]),
         business_registration: value(business[4]), business_bank: value(business[5]),
-        repayment_method: value(payment[2]),
+        mpesa_phone: value(identity[2]),
+        repayment_method: value(payment[0]),
       };
       submitting = true;
       if (nextButton) { nextButton.disabled = true; nextButton.textContent = 'Submitting…'; }
       setError('');
       try {
-        const result = await postAction.current('/applications', { amount: Number(value(loan[1])), details });
+        const result = await postAction.current('/applications', {
+          amount: Number(value(loan[1])),
+          full_name: fullName,
+          national_id_number: nationalId,
+          details,
+        });
         setSubmittedApplication(result);
       } catch (error) {
         setError(error.message);
@@ -182,7 +217,15 @@ export default function ApplicationPage({ amount, fee }) {
       previousButton?.removeEventListener('click', handlePrevious);
       nextButton?.removeEventListener('click', handleNext);
     };
-  }, [amount, fee]);
+  }, [amount, fee, authState]);
+
+  if (authState === 'loading') {
+    return <main className="application-page"><p className="application-form-message">Checking your secure sign-in…</p></main>;
+  }
+  if (authState === 'unconfigured') {
+    return <main className="application-page"><p className="application-form-message error" role="alert">Secure sign-in is not configured.</p></main>;
+  }
+  if (authState === 'signed-out') return <BorrowerLogin redirectTo="/application" />;
 
   return (
     <main className="application-page">
@@ -200,7 +243,11 @@ export default function ApplicationPage({ amount, fee }) {
             <p>Reference {submittedApplication.application_reference || submittedApplication.id}</p>
             <p>Status {String(submittedApplication.status || 'SUBMITTED').replaceAll('_', ' ')}</p>
           </header>
-          <p><a className="btn-primary" href="/dashboard/applications">View my applications</a></p>
+          {submittedApplication.account_status === 'active' ? (
+            <p><a className="btn-primary" href="/dashboard/applications">View my applications</a></p>
+          ) : (
+            <p>Your borrower account remains pending while the application is reviewed. You will not receive account access until it is activated.</p>
+          )}
         </section>
       ) : (
         <>

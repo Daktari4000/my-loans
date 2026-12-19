@@ -8,8 +8,8 @@ create accounts from payment events.
 from fastapi import Depends
 
 from app.lending_portal import LendingPortal
-from app.lending_routes import BorrowerContext
-from app.security.dependencies import borrower_context, staff_context
+from app.lending_routes import ApplicationContext, BorrowerContext
+from app.security.dependencies import application_context, borrower_context, staff_context
 from app.security.permissions import OFFER_ROLES, READ_ROLES, REVIEW_ROLES, SUPPORT_ROLES, require_role
 
 
@@ -24,6 +24,14 @@ def borrower_lending_context(ctx=Depends(borrower_context)):
         borrower_id,
         accept_offer,
         auth_user_id=ctx["claims"]["sub"],
+    )
+
+
+def application_lending_context(ctx=Depends(application_context)):
+    claims = ctx["claims"]
+    return ApplicationContext(
+        auth_user_id=claims["sub"],
+        email=claims.get("email"),
     )
 
 

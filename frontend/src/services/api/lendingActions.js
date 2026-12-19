@@ -1,7 +1,13 @@
 /** Business actions use the same-origin application server. A retry retains
  * its request key until the server returns a successful result.
  */
-export function createLendingActionClient({ fetchRequest = globalThis.fetch, createKey = () => globalThis.crypto.randomUUID() } = {}) {
+import { fetchWithBearer } from '../../lib/authenticatedFetch.js';
+
+export function createLendingActionClient({
+  fetchRequest = globalThis.fetch,
+  getAccessToken,
+  createKey = () => globalThis.crypto.randomUUID(),
+} = {}) {
   const pending = new Map();
   const inFlight = new Map();
   return function postLendingAction(path, payload = {}) {
@@ -25,12 +31,15 @@ export function createLendingActionClient({ fetchRequest = globalThis.fetch, cre
   async function sendAction(path, body, key) {
     let response;
     try {
-      response = await fetchRequest('/api/v1' + path, {
+      response = await fetchWithBearer('/api/v1' + path, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
         body,
-      });
-    } catch {
+      }, { fetchRequest, getToken: getAccessToken });
+    } catch (error) {
+      if (error?.message === 'Please sign in to continue.' || error?.message?.startsWith('Authentication is unavailable')) {
+        throw error;
+      }
       throw new Error('The lending service could not be reached. You can retry this request.');
     }
     if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) {

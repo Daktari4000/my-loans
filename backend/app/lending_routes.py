@@ -22,6 +22,14 @@ class BorrowerContext:
     auth_user_id: str | None = None
 
 
+@dataclass
+class ApplicationContext:
+    """Verified Auth identity used only for application submission."""
+
+    auth_user_id: str
+    email: str | None = None
+
+
 class RecordNotFound(Exception):
     """The caller is not allowed to see whether the record exists."""
 
@@ -29,6 +37,8 @@ class RecordNotFound(Exception):
 class ApplicationInput(BaseModel):
     model_config = {"extra": "forbid"}
     amount: int
+    full_name: str | None = None
+    national_id_number: str | None = None
     details: dict[str, str] = Field(default_factory=dict)
 
 
@@ -54,6 +64,9 @@ def bind_actor(store, context):
     if isinstance(context, BorrowerContext):
         store.actor_kind = "borrower"
         store.actor_user_id = context.auth_user_id
+    elif isinstance(context, ApplicationContext):
+        store.actor_kind = "borrower"
+        store.actor_user_id = context.auth_user_id
     elif isinstance(context, dict) and context.get("staff"):
         store.actor_kind = "staff"
         store.actor_user_id = context["staff"].get("auth_user_id")
@@ -71,10 +84,12 @@ def assert_offer_owner(store, offer_id, borrower_id):
 
 
 def create_lending_router(*, borrower_context: Callable, staff_context: Callable,
+                          application_context: Callable | None = None,
                           transaction_factory=lending_transaction, staff_review: Callable | None = None,
                           staff_offer: Callable | None = None, staff_support: Callable | None = None):
     """Build business routes using context dependencies supplied by the host."""
     router = APIRouter()
+    application_dependency = application_context or borrower_context
     review_context = staff_review or staff_context
     offer_context = staff_offer or staff_review or staff_context
     support_context = staff_support or staff_context
@@ -86,6 +101,8 @@ def create_lending_router(*, borrower_context: Callable, staff_context: Callable
                 return operation(store)
         except RecordNotFound as exc:
             raise HTTPException(status_code=404, detail="Record not found") from exc
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 
@@ -140,7 +157,19 @@ def create_lending_router(*, borrower_context: Callable, staff_context: Callable
 
     @router.post("/applications")
     def submit_application(body: ApplicationInput, key: str = Header(alias="Idempotency-Key"),
-                           context: BorrowerContext = Depends(borrower_context)):
+                           context=Depends(application_dependency)):
+        if isinstance(context, ApplicationContext):
+            if not body.full_name or not body.national_id_number:
+                raise HTTPException(status_code=422, detail="Name and national ID are required")
+            return run(lambda store: {"data": LendingPortal(store).submit_application_for_auth(
+                context.auth_user_id,
+                context.email,
+                body.full_name,
+                body.national_id_number,
+                body.amount,
+                body.details,
+                key=key,
+            )}, context)
         return run(lambda store: {"data": LendingPortal(store).submit_application(
             context.borrower_id, body.amount, body.details, key=key
         )}, context)

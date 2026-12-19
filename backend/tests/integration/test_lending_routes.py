@@ -7,10 +7,11 @@ import json
 from pathlib import Path
 import sqlite3
 import unittest
+from unittest.mock import patch
 
 from app.database.repositories import LendingStore
 from app.lending_portal import LendingPortal
-from app.lending_routes import BorrowerContext
+from app.lending_routes import ApplicationContext, BorrowerContext
 from app.main import create_app
 from test_lending_workflow import TestConnection
 
@@ -133,6 +134,63 @@ class LendingRouteTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/v1/support/tickets").json()["data"][0]["status"], "CLOSED")
         response = self.post("/applications", {"amount": 17}, "invalid-http")
         self.assertEqual(response.status_code, 409)
+
+    def test_borrower_cannot_read_another_borrowers_application_events(self):
+        with self.db:
+            other_borrower = LendingStore(TestConnection(self.db)).create_profile(
+                "HTTP-OTHER", "Other Borrower", "87654321", key="profile-other"
+            )
+            other_application = LendingStore(TestConnection(self.db)).submit_application(
+                other_borrower, 1000, key="submit-other"
+            )
+        response = self.client.get(f"/api/v1/applications/{other_application}/events")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["data"], [])
+
+    def test_verified_auth_submission_provisions_pending_borrower(self):
+        auth_user_id = "00000000-0000-4000-8000-000000000020"
+
+        def application_context():
+            return ApplicationContext(auth_user_id=auth_user_id, email="auth@example.com")
+
+        app = create_app(
+            borrower_context=lambda: BorrowerContext(
+                "unused-borrower",
+                lambda store, offer_id, key: LendingPortal(store).accept_offer(offer_id, key=key),
+            ),
+            staff_context=lambda: None,
+            application_context=application_context,
+            transaction_factory=lambda: self._transaction(),
+        )
+        client = HttpClient(app)
+        body = {
+            "amount": 10000,
+            "full_name": "Auth Borrower",
+            "national_id_number": "12345678",
+            "details": {"county": "Nairobi"},
+        }
+        with patch("app.lending_portal.get_settings", return_value=type("Settings", (), {"id_last4_hmac_key": "test-secret"})()):
+            first = client.post("/api/v1/applications", json=body, headers={"Idempotency-Key": "auth-submit"})
+            repeat = client.post("/api/v1/applications", json=body, headers={"Idempotency-Key": "auth-submit"})
+        self.assertEqual(first.status_code, 200, first.text)
+        self.assertEqual(repeat.status_code, 200, repeat.text)
+        self.assertEqual(first.json()["data"]["id"], repeat.json()["data"]["id"])
+        self.assertEqual(first.json()["data"]["account_status"], "pending")
+        self.assertEqual(
+            self.db.execute("SELECT COUNT(*) FROM borrower_profiles WHERE auth_user_id = ?", (auth_user_id,)).fetchone()[0],
+            1,
+        )
+
+        with self.db:
+            self.db.execute("UPDATE borrower_profiles SET account_status = 'suspended' WHERE auth_user_id = ?", (auth_user_id,))
+        with patch("app.lending_portal.get_settings", return_value=type("Settings", (), {"id_last4_hmac_key": "test-secret"})()):
+            denied = client.post("/api/v1/applications", json=body, headers={"Idempotency-Key": "auth-submit-2"})
+        self.assertEqual(denied.status_code, 403)
+
+    @contextmanager
+    def _transaction(self):
+        with self.db:
+            yield LendingStore(TestConnection(self.db))
 
 
 if __name__ == "__main__":

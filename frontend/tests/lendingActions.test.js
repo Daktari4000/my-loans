@@ -13,8 +13,10 @@ test('a failed submission retains the request key for a retry', async () => {
   let generated = 0;
   const post = createLendingActionClient({
     createKey: () => 'key-' + ++generated,
+    getAccessToken: async () => 'test-access-token',
     fetchRequest: async (url, options) => {
       assert.equal(url, '/api/v1/applications');
+      assert.equal(options.headers.Authorization, 'Bearer test-access-token');
       keys.push(options.headers['Idempotency-Key']);
       if (keys.length === 1) throw new Error('Connection interrupted');
       return success('application-1');
@@ -32,6 +34,7 @@ test('simultaneous submissions share one request and result', async () => {
   let complete;
   const post = createLendingActionClient({
     createKey: () => 'key',
+    getAccessToken: async () => 'test-access-token',
     fetchRequest: () => {
       calls++;
       return new Promise((resolve) => { complete = resolve; });
@@ -40,6 +43,7 @@ test('simultaneous submissions share one request and result', async () => {
   const first = post('/applications', { amount: 10000 });
   const second = post('/applications', { amount: 10000 });
   assert.equal(first, second);
+  await new Promise((resolve) => setImmediate(resolve));
   complete(success('application-1'));
   assert.deepEqual(await first, { id: 'application-1' });
   assert.equal(calls, 1);
@@ -50,6 +54,7 @@ test('an incomplete response retains the key for the next attempt', async () => 
   let generated = 0;
   const post = createLendingActionClient({
     createKey: () => 'key-' + ++generated,
+    getAccessToken: async () => 'test-access-token',
     fetchRequest: async (_, options) => {
       keys.push(options.headers['Idempotency-Key']);
       return keys.length === 1 ? { ...success(''), json: async () => ({}) } : success('offer-1');

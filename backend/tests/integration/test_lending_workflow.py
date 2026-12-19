@@ -9,6 +9,7 @@ import unittest
 from app.database.repositories import LendingStore
 from app.database.views import LendingViews
 from app.lending_portal import LendingPortal
+from app.security.id_check import fingerprint_last4
 
 
 class TestCursor:
@@ -76,7 +77,16 @@ class LendingWorkflowTests(unittest.TestCase):
     def test_application_details_are_part_of_the_request(self):
         with self.db:
             borrower = self.store.create_profile("TEST-DETAILS", "Example", "12345678", key="profile-details")
-            self.store.submit_application(borrower, 1000, key="details-key", details={"county": "Nairobi"})
+            self.store.submit_application(
+                borrower,
+                1000,
+                key="details-key",
+                details={"county": "Nairobi", "mpesa_phone": "0712345678"},
+            )
+        self.assertEqual(
+            self.db.execute("SELECT application_details FROM loan_applications").fetchone()[0],
+            '{"county": "Nairobi", "mpesa_phone": "0712345678"}',
+        )
         with self.assertRaises(ValueError), self.db:
             self.store.submit_application(borrower, 1000, key="details-key", details={"county": "Kisumu"})
         with self.assertRaises(ValueError), self.db:
@@ -159,6 +169,93 @@ class LendingWorkflowTests(unittest.TestCase):
         self.assertEqual(self.views.applications(two), [])
         self.assertEqual(self.views.events(two, app), [])
         self.assertEqual(self.views.borrower_overview(two)["loans"], [])
+
+    def test_auth_profile_provisioning_is_idempotent_and_hmac_only(self):
+        identity = "00000000-0000-4000-8000-000000000010"
+        with self.db:
+            first, first_status = self.store.provision_borrower(
+                auth_user_id=identity,
+                email="borrower@example.com",
+                full_name="Example Borrower",
+                national_id_number="12345678",
+                last4_hmac_key="test-secret",
+            )
+            second, second_status = self.store.provision_borrower(
+                auth_user_id=identity,
+                email="borrower@example.com",
+                full_name="Example Borrower",
+                national_id_number="12345678",
+                last4_hmac_key="test-secret",
+            )
+        self.assertEqual(first, second)
+        self.assertEqual((first_status, second_status), ("pending", "pending"))
+        stored = self.store.one(
+            "SELECT auth_user_id, account_status, national_id_last4_hmac "
+            "FROM borrower_profiles WHERE id = %s", (first,)
+        )
+        self.assertEqual(stored[0], identity)
+        self.assertEqual(stored[1], "pending")
+        self.assertEqual(stored[2], fingerprint_last4("5678", "test-secret"))
+        columns = {row[1] for row in self.db.execute("PRAGMA table_info(borrower_profiles)").fetchall()}
+        self.assertNotIn("national_id_number", columns)
+
+    def test_auth_profile_provisioning_recovers_from_auth_unique_conflict(self):
+        identity = "00000000-0000-4000-8000-000000000012"
+        original = self.store
+
+        class ConcurrentInsertStore(LendingStore):
+            raced = False
+
+            def execute(self, sql, values=()):
+                if "INSERT INTO public.borrower_profiles" in sql and not self.raced:
+                    self.raced = True
+                    self.connection.cursor().execute(
+                        "INSERT INTO public.borrower_profiles "
+                        "(id, account_reference, display_name, auth_user_id, account_status, "
+                        "national_id_last4_hmac, email) VALUES (%s, %s, %s, %s, 'pending', %s, %s)",
+                        values,
+                    )
+                return super().execute(sql, values)
+
+        self.store = ConcurrentInsertStore(self.store.connection)
+        try:
+            with self.db:
+                profile, status = self.store.provision_borrower(
+                    auth_user_id=identity,
+                    email="borrower@example.com",
+                    full_name="Example Borrower",
+                    national_id_number="12345678",
+                    last4_hmac_key="test-secret",
+                )
+            self.assertEqual(status, "pending")
+            self.assertEqual(
+                self.db.execute("SELECT COUNT(*) FROM borrower_profiles WHERE auth_user_id = ?", (identity,)).fetchone()[0],
+                1,
+            )
+            self.assertEqual(
+                self.db.execute("SELECT id FROM borrower_profiles WHERE auth_user_id = ?", (identity,)).fetchone()[0],
+                profile,
+            )
+        finally:
+            self.store = original
+
+    def test_profile_and_application_roll_back_together_on_invalid_details(self):
+        identity = "00000000-0000-4000-8000-000000000011"
+        with self.assertRaises(ValueError), self.db:
+            borrower, _ = self.store.provision_borrower(
+                auth_user_id=identity,
+                email="borrower@example.com",
+                full_name="Example Borrower",
+                national_id_number="12345678",
+                last4_hmac_key="test-secret",
+            )
+            self.store.submit_application(
+                borrower, 1000, details={"password": "not-a-credential"}, key="bad-auth-details"
+            )
+        self.assertEqual(
+            self.db.execute("SELECT COUNT(*) FROM borrower_profiles WHERE auth_user_id = ?", (identity,)).fetchone()[0],
+            0,
+        )
 
     def test_unapproved_pricing_and_invalid_transition_are_rejected(self):
         with self.db:

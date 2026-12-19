@@ -9,7 +9,7 @@ from app.pricing.routes import router as pricing_router
 from app.routes.security import router as security_router
 
 
-def create_app(*, borrower_context=None, staff_context=None, transaction_factory=None):
+def create_app(*, borrower_context=None, staff_context=None, application_context=None, transaction_factory=None):
     settings = get_settings()
     application = FastAPI(
         title="Hustler Loans API",
@@ -33,11 +33,14 @@ def create_app(*, borrower_context=None, staff_context=None, transaction_factory
         options = {}
         if transaction_factory is not None:
             options["transaction_factory"] = transaction_factory
+        if application_context is not None:
+            options["application_context"] = application_context
         application.include_router(create_lending_router(
             borrower_context=borrower_context, staff_context=staff_context, **options
         ), prefix=settings.api_prefix)
     else:
         from app.security.lending_bridge import (
+            application_lending_context,
             borrower_lending_context,
             staff_lending_context,
             staff_offer_context,
@@ -47,6 +50,7 @@ def create_app(*, borrower_context=None, staff_context=None, transaction_factory
         application.include_router(create_lending_router(
             borrower_context=borrower_lending_context,
             staff_context=staff_lending_context,
+            application_context=application_lending_context,
             staff_review=staff_review_context,
             staff_offer=staff_offer_context,
             staff_support=staff_support_context,

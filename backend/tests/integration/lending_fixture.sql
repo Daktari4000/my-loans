@@ -47,7 +47,6 @@ CREATE TABLE borrower_profiles (
     id uuid PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
     account_reference text NOT NULL UNIQUE,
     display_name text NOT NULL,
-    national_id_number text NOT NULL,
     auth_user_id text UNIQUE,
     account_status text NOT NULL DEFAULT 'pending' CHECK (account_status IN ('pending','active','suspended','disabled')),
     national_id_last4_hmac text,

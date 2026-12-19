@@ -23,6 +23,17 @@ def current_claims(credentials: HTTPAuthorizationCredentials | None = Depends(be
     return verify_access_token(credentials.credentials)
 
 
+def application_context(claims=Depends(current_claims)):
+    """Allow a verified Supabase user to submit the first application.
+
+    This intentionally does not require an existing active borrower profile:
+    the application transaction provisions a pending profile from the verified
+    Auth subject. Account reads and other borrower actions use borrower_context
+    below and remain active-account-only.
+    """
+    return {"claims": claims}
+
+
 def borrower_context(claims=Depends(current_claims), db=Depends(get_db)):
     row = (
         db.table("borrower_profiles")
