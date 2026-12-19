@@ -18,8 +18,26 @@ The project owner prefers account management within Hustler Loans and has not se
 
 ## Administration
 
-Defer staff and administrator routes and screens. Earlier admin page drafts are preserved in the inactive archive. Prioritize pricing, borrower applications, account status and repayment workflows first.
+Staff and administrator routes are the control plane for lending decisions.
+Borrower-facing screens never approve applications or initiate disbursements.
+Every approval and disbursement must be an explicit, authorized admin action.
+Earlier admin page drafts are preserved in the inactive archive.
+
+## Human approval and disbursement policy
+
+No automatic approval is permitted. No payment callback, timer, score,
+scheduled job or provider acknowledgment may approve an application or create a
+loan.
+
+No automatic disbursement is permitted. An authorized finance user must use the
+admin system to initiate each payout manually. The Safaricom callback confirms
+only the request that the finance user initiated; it cannot start a new payout.
+The B2C admin capability is disabled by default and is enabled only through an
+approved staging-to-production change.
 
 ## Open decisions
 
-Record decisions on product pricing coverage, fee treatment, approval policy, repayment allocation, APR, account implementation and production deployment. See [business rules](business-rules.md) for the outstanding lending decisions.
+Record decisions on product pricing coverage, fee treatment, repayment
+allocation, APR, account implementation and production deployment. The approval
+policy is human-only as recorded above. See [business rules](business-rules.md)
+for the outstanding lending decisions.

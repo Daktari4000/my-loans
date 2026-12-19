@@ -48,6 +48,35 @@ The requested experience is submission followed by the account status screen, wi
 
 Before collecting a real fee, the business must confirm the fee treatment, timing, refund rules and applicable lending requirements. A declined application or failed disbursement needs a documented refund or adjustment outcome. The timer never guarantees approval.
 
+## Human approval and disbursement boundary
+
+There is no automatic approval in Hustler Loans. No timer, payment callback,
+score, background job or provider response may approve an application or create
+a loan without the recorded staff decision.
+
+There is no automatic disbursement. An authorized finance/admin user must
+explicitly initiate each disbursement from the admin system after the offer,
+terms, recipient number and first repayment date have been reviewed. A
+Safaricom B2C callback only confirms or rejects that manually initiated request;
+it never initiates a new payout. Automatic disbursement workers, scheduled
+payouts and callback-triggered payout retries are prohibited.
+
+The only acceptable sequence is:
+
+```text
+Staff reviews application
+  -> staff issues/approves offer
+  -> borrower accepts the offer where required
+  -> required fee is independently confirmed
+  -> authorized finance user manually initiates disbursement
+  -> Safaricom callback confirms the exact manual request
+  -> system records the loan, schedule and ledger transaction once
+```
+
+The B2C admin action is disabled by default and may be enabled only after the
+staging migration, sandbox smoke test, finance approval and production change
+approval are complete.
+
 ## Decisions still needed
 
 - Pricing for intermediate amounts and products above KES 100,000.
@@ -57,5 +86,8 @@ Before collecting a real fee, the business must confirm the fee treatment, timin
 - Approval criteria, evidence of repayment ability, and the legal lending entity.
 - Early settlement, overdue handling and any additional charges.
 - The precise event that starts the 72-hour window and how delays are handled.
+
+The human-only approval and disbursement policy above is an approved product
+constraint and must not be replaced by an automated workflow.
 
 Confirm these decisions before enabling the affected production workflows.

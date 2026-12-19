@@ -18,7 +18,7 @@ Record reviewed offers and acceptance, produce repayment schedules and maintain 
 
 ## 5. Daraja and notifications
 
-Integrate the approved sandbox payment products. Track final results, reconcile uncertain outcomes and exercise duplicate results. Add scheduled reminders and application updates. Confirm fee timing and refund rules before enabling real collection.
+Integrate the approved sandbox payment products. Track final results, reconcile uncertain outcomes and exercise duplicate results. Add scheduled reminders and application updates. Confirm fee timing and refund rules before enabling real collection. Application approval and disbursement remain human-controlled admin actions; no automated approval or payout worker may be added.
 
 ## 6. Deployment and launch
 
@@ -26,4 +26,4 @@ Complete staging and production deployment, operational monitoring, recovery che
 
 ## Later administration phase
 
-Build staff review, offer preparation, reporting, reconciliation and complaint management routes and screens in a later phase. Until then, document how the business will carry out decisions and operational review. Production lending depends on an approved review process being available.
+Build staff review, offer preparation, reporting, reconciliation and complaint management routes and screens in a later phase. Staff review and finance-controlled manual disbursement are the required control plane. Until then, document how the business will carry out decisions and operational review. Production lending depends on an approved review process being available.

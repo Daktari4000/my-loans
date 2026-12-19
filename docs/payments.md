@@ -2,7 +2,10 @@
 
 ## Scope
 
-Daraja integration is planned for approved M-Pesa payment requests and B2C disbursements. The provider products and business onboarding must be confirmed before production use. No live payment integration is currently running.
+Daraja integration supports approved M-Pesa payment requests and a manually
+initiated finance/admin B2C disbursement workflow. The provider products and
+business onboarding must be confirmed before production use. No automatic
+approval or automatic disbursement is permitted.
 
 ## Repayment
 
@@ -10,7 +13,7 @@ The borrower opens the repayment tab and sees the amount due and payment options
 
 ## Disbursement
 
-An approved and accepted offer may proceed to disbursement once the applicable business conditions are met. Record the request and provider acknowledgment separately from the final result. Activate the loan and its schedule at the agreed business event. A timeout requires reconciliation before another transfer is considered.
+An approved and accepted offer may proceed to disbursement once the applicable business conditions are met. An authorized finance/admin user must initiate each disbursement manually through the admin system. Record the request and provider acknowledgment separately from the final result. Activate the loan and its schedule only after the callback confirms the exact manually initiated transfer. A timeout requires reconciliation before another transfer is considered. A callback must never create a new payout request.
 
 ## Withdrawal fee and processing
 

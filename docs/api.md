@@ -32,7 +32,7 @@ The API is planned under `/api/v1`. The routes below describe the intended integ
 | `POST /support/tickets` | Submit a support request |
 | `GET /support/tickets` | List the borrower's support requests |
 
-Provider result routes will be added for Daraja payment and disbursement outcomes. Staff and administrator routes will be designed in a later phase.
+Provider result routes are implemented for Daraja payment and disbursement outcomes. The finance/admin disbursement request is manual and authorized; no borrower route, callback or background job may initiate a payout. Staff and administrator routes remain permission-controlled.
 
 ## Quote response
 

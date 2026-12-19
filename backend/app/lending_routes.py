@@ -18,7 +18,8 @@ from app.config import get_settings
 from app.lending_portal import LendingPortal
 from app.daraja.client import DarajaError, get_daraja_client, normalize_msisdn
 from app.payments.schemas import ApplicationFeePaymentInput, RepaymentPaymentInput
-from app.daraja.schemas import ManualDisbursementInput, ManualRepaymentInput
+from app.daraja.schemas import B2CDisbursementInput, ManualDisbursementInput, ManualRepaymentInput
+from app.disbursements.service import process_b2c_callback
 from app.payments.service import process_stk_callback
 
 
@@ -144,6 +145,14 @@ def create_lending_router(*, borrower_context: Callable, staff_context: Callable
             raise RecordNotFound()
         return row[1], row[2]
 
+    def assert_daraja_callback_ingress(request):
+        settings = get_settings()
+        allowed_ips = settings.daraja_callback_ip_list
+        if settings.app_env == 'production' and not allowed_ips:
+            raise HTTPException(status_code=503, detail='Payment callback ingress is not configured')
+        if allowed_ips and (not request.client or request.client.host not in allowed_ips):
+            raise HTTPException(status_code=403, detail='Payment callback source is not allowed')
+
     @router.get("/portal/overview")
     def borrower_overview(context: BorrowerContext = Depends(borrower_context)):
         return read_borrower(context, "overview")
@@ -249,17 +258,31 @@ def create_lending_router(*, borrower_context: Callable, staff_context: Callable
 
     @router.post("/daraja/callback/stk")
     def daraja_stk_callback(payload: dict, request: Request):
-        allowed_ips = get_settings().daraja_callback_ip_list
-        if get_settings().app_env == 'production' and not allowed_ips:
-            raise HTTPException(status_code=503, detail='Payment callback ingress is not configured')
-        if allowed_ips and (not request.client or request.client.host not in allowed_ips):
-            raise HTTPException(status_code=403, detail='Payment callback source is not allowed')
+        assert_daraja_callback_ingress(request)
         try:
             result = run(lambda store: process_stk_callback(store, payload))
         except ValueError:
             # A malformed/unmatched callback is recorded as a rejected provider event
             # where possible; it must not be surfaced as a payment success.
             raise HTTPException(status_code=400, detail="Invalid payment callback")
+        return {"ResultCode": 0, "ResultDesc": "Accepted", "processing": result}
+
+    @router.post("/daraja/callback/b2c")
+    def daraja_b2c_callback(payload: dict, request: Request):
+        assert_daraja_callback_ingress(request)
+        try:
+            result = run(lambda store: process_b2c_callback(store, payload))
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid disbursement callback")
+        return {"ResultCode": 0, "ResultDesc": "Accepted", "processing": result}
+
+    @router.post("/daraja/callback/b2c-timeout")
+    def daraja_b2c_timeout_callback(payload: dict, request: Request):
+        assert_daraja_callback_ingress(request)
+        try:
+            result = run(lambda store: process_b2c_callback(store, payload))
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid disbursement timeout callback")
         return {"ResultCode": 0, "ResultDesc": "Accepted", "processing": result}
 
     @router.get("/loans")
@@ -356,6 +379,47 @@ def create_lending_router(*, borrower_context: Callable, staff_context: Callable
             'response_code': result.response_code, 'response_description': result.response_description,
             'result_code': result.result_code, 'result_description': result.result_description,
         }}
+
+    @router.post("/admin/disbursements/{application_id}/request")
+    def request_b2c_disbursement(application_id: str, body: B2CDisbursementInput,
+                                 key: str = Header(alias="Idempotency-Key"),
+                                 context=Depends(finance_context)):
+        if not get_settings().daraja_b2c_admin_enabled:
+            raise HTTPException(
+                status_code=503,
+                detail='Manual B2C disbursement is disabled until staging approval is complete',
+            )
+        try:
+            first_due = date.fromisoformat(body.first_due)
+            normalized_phone = normalize_msisdn(body.phone_number)
+        except (AttributeError, TypeError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail="A valid M-Pesa number and ISO first_due date are required") from exc
+        attempt = run(lambda store: store.create_disbursement_attempt(
+            application_id, normalized_phone, first_due, key=key,
+        ), context)
+        if attempt['status'] != 'pending':
+            return {'data': attempt}
+        if not run(lambda store: store.claim_disbursement_attempt(attempt['id']), context):
+            return {'data': run(lambda store: store.disbursement_attempt(attempt['id']), context)}
+        try:
+            provider_result = get_daraja_client().initiate_b2c_payment(
+                amount_minor=attempt['amount_minor'],
+                phone_number=attempt['recipient_msisdn'],
+            )
+        except DarajaError as exc:
+            if not exc.retryable:
+                run(lambda store: store.fail_disbursement_attempt(
+                    attempt['id'], result_description='Provider rejected the disbursement request'
+                ), context)
+            raise HTTPException(status_code=502, detail='The disbursement provider could not accept this request') from exc
+        attached = run(lambda store: store.attach_disbursement_provider_request(
+            attempt['id'],
+            originator_conversation_id=provider_result.originator_conversation_id,
+            conversation_id=provider_result.conversation_id,
+            response_code=provider_result.response_code,
+            response_description=provider_result.response_description,
+        ), context)
+        return {'data': attached}
 
     @router.post("/admin/disbursements/{application_id}/confirm")
     def confirm_disbursement(application_id: str, body: ManualDisbursementInput, key: str = Header(alias="Idempotency-Key"),

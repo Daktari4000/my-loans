@@ -78,6 +78,8 @@ backend/app/daraja/schemas.py
 backend/app/database/__init__.py
 backend/app/database/connection.py
 backend/app/database/repositories.py
+backend/app/disbursements/__init__.py
+backend/app/disbursements/service.py
 backend/app/ledger/__init__.py
 backend/app/ledger/schemas.py
 backend/app/ledger/service.py
@@ -170,7 +172,12 @@ frontend/src/styles/responsive.css
 frontend/vite.config.js
 supabase/README.md
 supabase/migrations/.gitkeep
+supabase/migrations/20261219000500_financial_integrity.sql
+supabase/migrations/20261219000600_safaricom_b2c_disbursement.sql
+supabase/proposals/20261219000600_safaricom_b2c_disbursement.sql
 supabase/seed.sql
+docs/safaricom-postman-integration.md
+backend/tests/integration/test_b2c_disbursements.py
 tests/browser/README.md
 tests/integration/README.md
 tests/unit/README.md

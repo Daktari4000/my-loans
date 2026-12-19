@@ -22,7 +22,7 @@ def create_app(*, borrower_context=None, staff_context=None, application_context
         allow_origins=settings.cors_origin_list,
         allow_credentials=False,
         allow_methods=["GET", "POST"],
-        allow_headers=["Authorization", "Content-Type", "Accept"],
+        allow_headers=["Authorization", "Content-Type", "Accept", "Idempotency-Key"],
     )
     application.include_router(pricing_router, prefix=settings.api_prefix)
     application.include_router(security_router, prefix=settings.api_prefix)
