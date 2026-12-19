@@ -94,7 +94,7 @@ export default function AdminLoginPreview() {
       </form>
       {error && <p className="admin-login-feedback error" role="alert">{error}</p>}
       {message && <p className="admin-login-feedback success" role="status">{message}</p>}
-      <div className="admin-login-foot"><p role="note">Access is enforced by Supabase Auth and the server-side staff mapping.</p>
+      <div className="admin-login-foot"><p role="note">Only authorized staff can enter this workspace.</p>
         <small>© {new Date().getFullYear()} Hustler Loans</small></div>
     </section>
   </div></main>;
