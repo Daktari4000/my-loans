@@ -1,20 +1,31 @@
 /** Business actions use the same-origin application server. A retry retains
  * its request key until the server returns a successful result.
  */
-export function createLendingActionClient() {
+export function createLendingActionClient({ fetchRequest = globalThis.fetch, createKey = () => globalThis.crypto.randomUUID() } = {}) {
   const pending = new Map();
-  return async function postLendingAction(path, payload = {}) {
+  const inFlight = new Map();
+  return function postLendingAction(path, payload = {}) {
     const body = JSON.stringify(payload);
     const operation = path + '\n' + body;
+    if (inFlight.has(operation)) return inFlight.get(operation);
     let key = pending.get(operation);
     if (!key) {
-      if (!globalThis.crypto?.randomUUID) throw new Error('Request identifiers are unavailable in this browser.');
-      key = globalThis.crypto.randomUUID();
+      try { key = createKey(); }
+      catch { return Promise.reject(new Error('Request identifiers are unavailable in this browser.')); }
       pending.set(operation, key);
     }
+    const request = sendAction(path, body, key).then((data) => {
+      pending.delete(operation);
+      return data;
+    }).finally(() => inFlight.delete(operation));
+    inFlight.set(operation, request);
+    return request;
+  };
+
+  async function sendAction(path, body, key) {
     let response;
     try {
-      response = await fetch('/api/v1' + path, {
+      response = await fetchRequest('/api/v1' + path, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
         body,
@@ -30,7 +41,6 @@ export function createLendingActionClient() {
     catch { throw new Error('The lending service returned an incomplete response.'); }
     const data = result?.data || result;
     if (!data?.id) throw new Error('The lending service returned an incomplete response.');
-    pending.delete(operation);
     return data;
-  };
+  }
 }

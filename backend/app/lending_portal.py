@@ -14,8 +14,10 @@ class LendingPortal:
 
     def submit_application(self, borrower_id, amount, details, *, key):
         application_id = self.store.submit_application(borrower_id, amount, details=details, key=key)
-        status, = self.store.one("SELECT status FROM public.loan_applications WHERE id = %s", (application_id,))
-        return dict(id=application_id, application_reference=application_id, status=status)
+        status, reference = self.store.one(
+            "SELECT status, public_reference FROM public.loan_applications WHERE id = %s", (application_id,)
+        )
+        return dict(id=application_id, application_reference=reference, tracking_reference=reference, status=status)
 
     def review_application(self, application_id, decision, *, key):
         result = self.store.record_review_decision(application_id, decision, key=key)

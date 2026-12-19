@@ -46,6 +46,9 @@ class LendingWorkflowTests(unittest.TestCase):
         self.db.execute("PRAGMA foreign_keys = ON")
         self.db.create_function("now", 0, lambda: datetime.now(timezone.utc).isoformat())
         self.db.executescript(Path(__file__).with_name("lending_fixture.sql").read_text(encoding="utf-8"))
+        # The committed pricing baseline stays draft. Lifecycle tests opt in locally.
+        self.db.execute("UPDATE loan_pricing_versions SET status = 'approved' WHERE version_code = 'initial-2026'")
+        self.db.commit()
         self.store = LendingStore(TestConnection(self.db))
         self.views = LendingViews(self.store)
 

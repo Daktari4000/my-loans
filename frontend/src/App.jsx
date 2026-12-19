@@ -2,46 +2,60 @@ import { useCallback, useEffect, useState } from 'react';
 import LandingPage from './components/landing/LandingPage.jsx';
 import ApplicationPage from './components/ApplicationPage.jsx';
 import LoaderPage from './components/LoaderPage.jsx';
+import BorrowerLogin from './components/BorrowerLogin.jsx';
+import { publicPageUrl } from './publicPages.js';
+
+const titles = {
+  loans: 'Loans', calculator: 'Loan calculator', apply: 'Apply', impact: 'Impact',
+  compliance: 'Compliance', faqs: 'FAQs', contact: 'Contact', investors: 'Funding partners',
+  application: 'Loan application', login: 'My account',
+};
+
+const entryMotionKey = 'hustler-loans-entry-motion-seen';
+
+function initialPhase() {
+  try {
+    return window.sessionStorage.getItem(entryMotionKey) === 'true' ? 'complete' : 'loading';
+  } catch {
+    return 'loading';
+  }
+}
 
 export default function App() {
-  const [phase, setPhase] = useState('loading');
-  const [routeHash, setRouteHash] = useState(window.location.hash);
+  const [phase, setPhase] = useState(initialPhase);
   const handleReady = useCallback(() => setPhase('revealing'), []);
-  const handleExit = useCallback(() => setPhase('complete'), []);
-
-  useEffect(() => {
-    const updateRoute = () => {
-      const nextHash = window.location.hash;
-      setRouteHash(nextHash);
-      if (nextHash.startsWith('#application')) window.scrollTo(0, 0);
-    };
-    window.addEventListener('hashchange', updateRoute);
-    return () => window.removeEventListener('hashchange', updateRoute);
+  const handleExit = useCallback(() => {
+    try {
+      window.sessionStorage.setItem(entryMotionKey, 'true');
+    } catch {
+      // The page still works when browser storage is unavailable.
+    }
+    setPhase('complete');
   }, []);
+  const page = window.location.pathname.split('/').filter(Boolean)[0] || 'home';
+  const params = new URLSearchParams(window.location.search);
 
   useEffect(() => {
-    if (phase !== 'complete') return undefined;
-    const plainSections = ['home', 'investors', 'contact', 'faqs', 'compliance'];
-    const hash = routeHash.replace(/^#/, '');
-    const target = hash.startsWith('compliance/') ? '.comp-content' :
-      plainSections.includes(hash) ? '#' + hash : null;
-    if (!target) return undefined;
-    const frame = window.requestAnimationFrame(() => {
-      document.querySelector(target)?.scrollIntoView({ block: 'start', behavior: 'auto' });
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [phase, routeHash]);
-
-  const isApplication = routeHash.startsWith('#application');
-  const applicationParams = new URLSearchParams(routeHash.split('?')[1] || '');
-  const amount = applicationParams.get('amount');
-  const fee = applicationParams.get('fee');
+    // Preserve links shared before the public pages had their own URLs.
+    if (window.location.pathname === '/' && window.location.hash) {
+      const url = publicPageUrl(window.location.hash);
+      if (url && url !== '/') {
+        window.location.replace(url);
+        return;
+      }
+    }
+    document.title = (titles[page] ? titles[page] + ' | ' : '') + 'Hustler Loans Kenya';
+  }, [page]);
 
   return (
     <>
       {phase !== 'loading' && (
-        <div className='homepage-transition' aria-hidden={phase !== 'complete'}>
-          {isApplication ? <ApplicationPage amount={amount} fee={fee} /> : <LandingPage />}
+        <div className={phase === 'revealing' ? 'homepage-transition' : undefined} aria-hidden={phase !== 'complete'}>
+          {page === 'application'
+            ? <ApplicationPage amount={params.get('amount')} fee={params.get('fee')} />
+            : page === 'login'
+              ? <BorrowerLogin />
+              : <LandingPage page={page} />}
         </div>
       )}
       {phase !== 'complete' && (

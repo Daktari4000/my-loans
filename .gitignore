@@ -13,3 +13,12 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 coverage/
+
+# Local Supabase CLI state
+supabase/.temp/
+
+# Local database backups and inventories
+backups/
+
+# Local security-suite integration package
+.integration/

@@ -23,7 +23,8 @@ class LendingViews:
 
     def applications(self, borrower_id=None):
         sql = (
-            "SELECT a.id, a.status, a.submitted_at, q.principal_minor, q.term_months, b.display_name, a.application_details "
+            "SELECT a.id, a.status, a.submitted_at, q.principal_minor, q.term_months, b.display_name, "
+            "a.application_details, a.public_reference "
             "FROM public.loan_applications a JOIN public.application_quotes q ON q.application_id = a.id "
             "JOIN public.borrower_profiles b ON b.id = a.borrower_id "
         )
@@ -32,23 +33,23 @@ class LendingViews:
             sql += "WHERE a.borrower_id = %s "
             values = (borrower_id,)
         rows = self.store.execute(sql + "ORDER BY a.created_at DESC, a.id", values).fetchall()
-        return [dict(id=str(r[0]), application_reference=str(r[0]), status=r[1], submitted_at=str(r[2]),
-                     requested_amount=amount(r[3]), requested_term_months=r[4], full_name=r[5],
-                     details=json.loads(r[6]) if isinstance(r[6], str) else r[6]) for r in rows]
+        return [dict(id=str(r[0]), application_reference=r[7], tracking_reference=r[7], status=r[1],
+                     submitted_at=str(r[2]), requested_amount=amount(r[3]), requested_term_months=r[4],
+                     full_name=r[5], details=json.loads(r[6]) if isinstance(r[6], str) else r[6]) for r in rows]
 
     def events(self, borrower_id, application_id):
         rows = self.store.execute(
-            "SELECT e.next_status, e.recorded_at FROM public.application_events e "
+            "SELECT e.next_status, e.recorded_at, e.previous_status, e.actor_kind FROM public.application_events e "
             "JOIN public.loan_applications a ON a.id = e.application_id "
             "WHERE a.borrower_id = %s AND a.id = %s ORDER BY e.event_number",
             (borrower_id, application_id),
         ).fetchall()
-        return [dict(new_status=r[0], event_time=str(r[1])) for r in rows]
+        return [dict(new_status=r[0], event_time=str(r[1]), previous_status=r[2], actor_kind=r[3]) for r in rows]
 
     def offers(self, borrower_id=None):
         sql = (
             "SELECT o.id, a.id, q.principal_minor, q.interest_minor, q.fee_minor, q.total_repayment_minor, "
-            "o.expires_at, o.accepted_at, b.display_name, a.status FROM public.loan_offers o "
+            "o.expires_at, o.accepted_at, b.display_name, a.status, a.public_reference FROM public.loan_offers o "
             "JOIN public.application_quotes q ON q.id = o.quote_id "
             "JOIN public.loan_applications a ON a.id = q.application_id "
             "JOIN public.borrower_profiles b ON b.id = a.borrower_id "
@@ -58,7 +59,8 @@ class LendingViews:
             sql += "WHERE a.borrower_id = %s "
             values = (borrower_id,)
         rows = self.store.execute(sql + "ORDER BY o.offered_at DESC, o.id", values).fetchall()
-        return [dict(offer_id=str(r[0]), id=str(r[0]), application_reference=str(r[1]), principal=amount(r[2]),
+        return [dict(offer_id=str(r[0]), id=str(r[0]), application_id=str(r[1]),
+                     application_reference=r[10], tracking_reference=r[10], principal=amount(r[2]),
                      interest_amount=amount(r[3]), fee_amount=amount(r[4]), total_repayment=amount(r[5]),
                      expires_at=str(r[6]) if r[6] else None, offer_status="ACCEPTED" if r[7] else "PENDING",
                      full_name=r[8], application_status=r[9]) for r in rows]

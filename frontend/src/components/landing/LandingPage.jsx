@@ -13,10 +13,20 @@ import SiteFooter from '../SiteFooter.jsx';
 import { useEffect } from 'react';
 import { landingInteractions } from '../../legacy/landingInteractions.js';
 
-export default function LandingPage() {
+const sections = {
+  loans: LoansSection,
+  calculator: CalculatorSection,
+  apply: ApplySection,
+  impact: ImpactSection,
+  compliance: ComplianceSection,
+  investors: InvestorsSection,
+  faqs: FaqsSection,
+  contact: ContactSection,
+};
+
+export default function LandingPage({ page = 'home' }) {
   useEffect(() => {
     if ('IntersectionObserver' in window) return undefined;
-
     document.documentElement.classList.remove('reveal-motion-enabled');
     document.querySelectorAll('.reveal').forEach((element) => element.classList.add('in'));
     return undefined;
@@ -29,19 +39,11 @@ export default function LandingPage() {
     return () => script.remove();
   }, []);
 
+  const Section = sections[page];
   return (
     <>
-      <SiteNavigation />
-      <HomeSection />
-      <LoansSection />
-      <QuickActionsSection />
-      <CalculatorSection />
-      <ApplySection />
-      <ImpactSection />
-      <ComplianceSection />
-      <InvestorsSection />
-      <FaqsSection />
-      <ContactSection />
+      <SiteNavigation page={Section ? page : 'home'} />
+      {Section ? <Section /> : <><HomeSection /><LoansSection /><QuickActionsSection /></>}
       <SiteFooter />
     </>
   );
