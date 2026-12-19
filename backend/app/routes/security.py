@@ -4,7 +4,7 @@ from supabase import Client
 from app.config import get_settings
 from app.schemas.security import IdentityResult, LastFourInput, ProfileResult, StaffStatusInput
 from app.security.audit import record_event
-from app.security.dependencies import borrower_context, current_claims, get_db, staff_context
+from app.security.dependencies import borrower_context, current_claims, get_db, maybe_single_data, staff_context
 from app.security.id_check import matches
 
 router = APIRouter(prefix="/security", tags=["security"])
@@ -16,10 +16,10 @@ BORROWER_PRIVACY_VERSION = "2026-03"
 @router.get("/me", response_model=ProfileResult)
 def me(claims=Depends(current_claims), db: Client = Depends(get_db)):
     uid = claims["sub"]
-    staff = db.table("staff_members").select("role,status").eq("auth_user_id", uid).maybe_single().execute().data
+    staff = maybe_single_data(db.table("staff_members").select("role,status").eq("auth_user_id", uid))
     if staff and staff["status"] == "active":
         return ProfileResult(user_id=uid, email=claims.get("email"), account_type="staff", role=staff["role"])
-    borrower = db.table("borrower_profiles").select("account_status").eq("auth_user_id", uid).maybe_single().execute().data
+    borrower = maybe_single_data(db.table("borrower_profiles").select("account_status").eq("auth_user_id", uid))
     if borrower and borrower["account_status"] == "active":
         return ProfileResult(user_id=uid, email=claims.get("email"), account_type="borrower")
     raise HTTPException(status_code=403, detail="Account access unavailable")
@@ -48,7 +48,7 @@ def record_borrower_policy_acceptance(claims=Depends(current_claims), db: Client
     and staff identities are explicitly excluded from the borrower record.
     """
     uid = claims["sub"]
-    staff = db.table("staff_members").select("id").eq("auth_user_id", uid).maybe_single().execute().data
+    staff = maybe_single_data(db.table("staff_members").select("id").eq("auth_user_id", uid))
     if staff:
         record_event(db, uid, "borrower_terms_privacy_acceptance", "denied", {
             "scope": "borrower_sign_in",

@@ -8,7 +8,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import HTTPException
 from fastapi.security import HTTPAuthorizationCredentials
 
-from app.routes.security import record_borrower_policy_acceptance
+from app.routes.security import me, record_borrower_policy_acceptance
 from app.security import dependencies
 from app.security import jwt as jwt_module
 
@@ -151,6 +151,41 @@ def test_active_borrower_context_resolves_only_the_auth_subject():
     )
     assert context["profile"]["id"] == "borrower-1"
     assert context["claims"]["sub"] == USER_ID
+
+
+class EmptyResponseDatabase:
+    class EmptyQuery:
+        def select(self, _columns):
+            return self
+
+        def eq(self, _column, _value):
+            return self
+
+        def maybe_single(self):
+            return self
+
+        def execute(self):
+            return None
+
+    def table(self, _name):
+        return self.EmptyQuery()
+
+
+def test_empty_supabase_maybe_single_result_is_treated_as_no_row():
+    with pytest.raises(HTTPException) as error:
+        dependencies.borrower_context(
+            claims={"sub": USER_ID},
+            db=EmptyResponseDatabase(),
+        )
+
+    assert error.value.status_code == 403
+
+
+def test_security_me_returns_forbidden_for_auth_user_without_profile():
+    with pytest.raises(HTTPException) as error:
+        me(claims={"sub": USER_ID, "email": "borrower@example.com"}, db=EmptyResponseDatabase())
+
+    assert error.value.status_code == 403
 
 
 class InsertQuery:

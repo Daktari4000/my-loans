@@ -51,11 +51,14 @@ role supplied by the browser.
    suspended, disabled or otherwise unassociated identity receives an explicit
    application/account-state message instead of a misleading preview-service
    error.
-11. The borrower sign-in form starts with an unchecked Terms and Conditions /
+11. Empty Supabase `maybe_single()` results are normalized as missing rows, so
+   a confirmed Auth user without a borrower profile receives the intended safe
+   account-state response instead of an API `500`.
+12. The borrower sign-in form starts with an unchecked Terms and Conditions /
     Privacy Policy checkbox. The `Sign in` button is disabled until the borrower
     ticks it; a submit attempt without acceptance focuses the checkbox and shows
     a clear error. The links open `/compliance/terms` and `/compliance/privacy`.
-12. After Supabase password authentication succeeds, the frontend calls the
+13. After Supabase password authentication succeeds, the frontend calls the
     server-only `/api/v1/security/borrower/policy-acceptance` endpoint. The API
     rejects staff identities, writes the borrower acknowledgement to the
     existing restricted `security_audit_events` table with server-controlled
@@ -188,7 +191,7 @@ user. No production borrower data was created by this work.
 The following checks passed during implementation:
 
 ```text
-backend: 60 passed, 4 existing pytest collection warnings
+backend: 62 passed, 4 existing pytest collection warnings
 frontend request tests: 3 passed
 frontend production build: passed
 rendered UI smoke check: /signup, /login recovery, and /admin/login verified locally
