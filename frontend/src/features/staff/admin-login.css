@@ -68,6 +68,9 @@
 .admin-login-input span { display: grid; place-items: center; width: 20px; color: var(--login-gold); }
 .admin-login-input input { width: 100%; min-width: 0; border: 0; background: transparent; color: var(--login-cream); font: inherit; font-size: 14px; }
 .admin-login-input input::placeholder { color: #9ba5b3; opacity: 1; }
+.admin-login-feedback { margin: 14px 0 0; font-size: 13px; line-height: 1.5; }
+.admin-login-feedback.error { color: #f08b8b; }
+.admin-login-feedback.success { color: #65d39a; }
 .admin-login-submit { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 48px; border: 0; border-radius: 8px; background: linear-gradient(110deg, #c4a044, #efd28a); color: #17140d; font: 700 15px Outfit, Arial, sans-serif; opacity: .78; cursor: not-allowed; }
 .admin-login-foot { margin-top: auto; padding-top: 30px; font-size: 13px; color: var(--login-muted); }
 .admin-login-foot p { margin: 0 0 10px; }

@@ -43,6 +43,9 @@ def create_app(*, borrower_context=None, staff_context=None, application_context
             application_lending_context,
             borrower_lending_context,
             staff_lending_context,
+            payment_lending_context,
+            staff_payment_read_context,
+            staff_finance_context,
             staff_offer_context,
             staff_review_context,
             staff_support_context,
@@ -54,6 +57,9 @@ def create_app(*, borrower_context=None, staff_context=None, application_context
             staff_review=staff_review_context,
             staff_offer=staff_offer_context,
             staff_support=staff_support_context,
+            payment_context=payment_lending_context,
+            staff_finance=staff_finance_context,
+            staff_payment_read=staff_payment_read_context,
         ), prefix=settings.api_prefix)
 
     @application.get("/health", tags=["health"])

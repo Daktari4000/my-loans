@@ -4,6 +4,7 @@ work/
 .env
 .env.*
 !.env.example
+*.envnotepad
 .next/
 __pycache__/
 *.py[cod]

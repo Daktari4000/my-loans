@@ -14,8 +14,26 @@ export default function ApplicationPage({ amount, fee }) {
   const wizardRef = useRef(null);
   const [error, setError] = useState('');
   const [submittedApplication, setSubmittedApplication] = useState(null);
+  const [feePhone, setFeePhone] = useState('');
+  const [feePayment, setFeePayment] = useState(null);
+  const [feeBusy, setFeeBusy] = useState(false);
   const [authState, setAuthState] = useState('loading');
   const postAction = useRef(createLendingActionClient());
+
+  async function requestFeePayment() {
+    if (!submittedApplication?.id || !feePhone.trim()) {
+      setError('Enter the M-Pesa number to charge.');
+      return;
+    }
+    setFeeBusy(true); setError('');
+    try {
+      const result = await postAction.current(`/applications/${encodeURIComponent(submittedApplication.id)}/payments/fee`, {
+        phone_number: feePhone.trim(),
+      });
+      setFeePayment(result);
+    } catch (paymentError) { setError(paymentError.message); }
+    finally { setFeeBusy(false); }
+  }
 
   useEffect(() => {
     if (!supabase) {
@@ -246,7 +264,20 @@ export default function ApplicationPage({ amount, fee }) {
           {submittedApplication.account_status === 'active' ? (
             <p><a className="btn-primary" href="/dashboard/applications">View my applications</a></p>
           ) : (
-            <p>Your borrower account remains pending while the application is reviewed. You will not receive account access until it is activated.</p>
+            <>
+              <p>Your borrower account remains pending while the application is reviewed. Pay only through the official M-Pesa prompt when the application is in the fee-payment stage.</p>
+              <div className="application-fee-card" aria-live="polite">
+                <h3>Withdrawal fee payment</h3>
+                <p>Nothing is complete until Safaricom confirms the transaction. Never share your M-Pesa PIN with Hustler Loans.</p>
+                <label htmlFor="application-fee-phone">M-Pesa number</label>
+                <input id="application-fee-phone" type="tel" inputMode="tel" autoComplete="tel" value={feePhone}
+                  onChange={(event) => setFeePhone(event.target.value)} placeholder="07XX XXX XXX" />
+                <button className="btn-primary" type="button" disabled={feeBusy || feePayment?.payment_status === 'pending'} onClick={requestFeePayment}>
+                  {feeBusy ? 'Requesting…' : feePayment?.payment_status === 'pending' ? 'M-Pesa prompt requested' : 'Request official M-Pesa prompt'}
+                </button>
+                {feePayment && <p>Provider status: <strong>{String(feePayment.payment_status || 'pending').replaceAll('_', ' ')}</strong>. Return here to check the server-recorded status.</p>}
+              </div>
+            </>
           )}
         </section>
       ) : (

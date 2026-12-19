@@ -47,6 +47,25 @@ def borrower_context(claims=Depends(current_claims), db=Depends(get_db)):
     return {"claims": claims, "profile": row, "db": db}
 
 
+def payment_context(claims=Depends(current_claims), db=Depends(get_db)):
+    """Allow a verified owner to see/initiate only their own provider payment.
+
+    Pending borrowers are intentionally allowed here because a confirmed fee is
+    part of the controlled activation workflow. This dependency does not grant
+    dashboard, offer, or loan access.
+    """
+    row = (
+        db.table("borrower_profiles")
+        .select("id,auth_user_id,account_status,email,display_name")
+        .eq("auth_user_id", claims["sub"])
+        .maybe_single()
+        .execute()
+    ).data
+    if not row or row.get("account_status") not in {"pending", "active"}:
+        raise HTTPException(status_code=403, detail="Payment access denied")
+    return {"claims": claims, "profile": row, "db": db}
+
+
 def staff_context(claims=Depends(current_claims), db=Depends(get_db)):
     row = (
         db.table("staff_members")

@@ -1,9 +1,11 @@
  "use client";
 
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useAdminView } from "../../hooks/useAdminView.js";
 import { createLendingActionClient } from "../../services/api/lendingActions.js";
 import { adminColumns } from "../../services/api/adminViews.js";
+import { supabase } from "../../lib/supabase.js";
+import { fetchWithBearer } from "../../lib/authenticatedFetch.js";
 
 /**
  * Hustler Loans Admin Portal
@@ -141,7 +143,7 @@ function Sidebar({ active, onNavigate, openGroups, onToggleGroup, mobileOpen, on
         </nav>
         <div className="sidebar-bottom">
           <div className="security-note"><span className="security-dot" /> Secure administration</div>
-          <button className="signout-button" onClick={() => alert("Connect this button to your authentication sign-out flow.")}>
+          <button className="signout-button" onClick={() => supabase?.auth.signOut()}>
             <span>↪</span> Sign out
           </button>
         </div>
@@ -318,8 +320,33 @@ export default function AdminPage() {
   const [revision, setRevision] = useState(0);
   const [actionBusy, setActionBusy] = useState(false);
   const [actionMessage, setActionMessage] = useState("");
+  const [authState, setAuthState] = useState("loading");
   const postAction = useRef(createLendingActionClient());
-  const view = useAdminView(active, active === "dashboard" ? "" : search, offset, revision);
+  const view = useAdminView(active, active === "dashboard" ? "" : search, offset, revision, authState === "signed-in");
+  useEffect(() => {
+    if (!supabase) { setAuthState("unconfigured"); return undefined; }
+    let mounted = true;
+    async function verify(sessionOverride = null) {
+      const sessionResult = sessionOverride ? { data: { session: sessionOverride }, error: null } : await supabase.auth.getSession();
+      const { data, error } = sessionResult;
+      if (!mounted) return;
+      if (error || !data.session) { setAuthState("signed-out"); return; }
+      try {
+        const response = await fetchWithBearer('/api/v1/security/staff/me', {}, {
+          getToken: async () => data.session.access_token,
+        });
+        if (!mounted) return;
+        setAuthState(response.ok ? "signed-in" : "signed-out");
+        if (!response.ok) await supabase.auth.signOut();
+      } catch { if (mounted) setAuthState("signed-out"); }
+    }
+    verify();
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (session) verify(session);
+      else if (mounted) setAuthState('signed-out');
+    });
+    return () => { mounted = false; subscription.unsubscribe(); };
+  }, []);
   async function reviewApplication(id, decision, label) {
     if (actionBusy || !window.confirm(label + " for this application?")) return;
     setActionBusy(true); setActionMessage("");
@@ -340,6 +367,9 @@ export default function AdminPage() {
   function toggleGroup(label) {
     setOpenGroups((current) => ({ ...current, [label]: !current[label] }));
   }
+
+  if (authState === "loading") return <main className="main-area"><p role="status">Checking staff authorization…</p></main>;
+  if (authState !== "signed-in") return <main className="main-area"><p role="alert">Staff authorization is required.</p><a href="/admin/login">Return to staff sign-in →</a></main>;
 
   return (
     <div className="admin-shell">

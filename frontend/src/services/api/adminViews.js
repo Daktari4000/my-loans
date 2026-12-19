@@ -1,3 +1,5 @@
+import { fetchWithBearer } from '../../lib/authenticatedFetch.js';
+
 const resources = {
   dashboard: 'overview', borrowers: 'borrowers', applications: 'applications',
   approvals: 'approvals', offers: 'offers', loans: 'loans', repayments: 'repayments',
@@ -35,7 +37,8 @@ export async function getAdminView(page, { signal, search = '', offset = 0 } = {
   }
   if (search && ['borrowers', 'applications', 'approvals', 'loans'].includes(page)) params.set('q', search);
   const query = params.toString();
-  const response = await fetch('/api/v1/admin/' + resource + (query ? '?' + query : ''), { signal });
+  const response = await fetchWithBearer('/api/v1/admin/' + resource + (query ? '?' + query : ''),
+    { signal }, { fetchRequest: globalThis.fetch });
   if (response.status === 401 || response.status === 403) throw new Error('A staff session is required to view this data.');
   if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) {
     throw new Error('The admin data service is unavailable.');

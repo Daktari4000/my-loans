@@ -43,6 +43,7 @@ class Settings(BaseSettings):
     supabase_storage_bucket: str = ''
 
     daraja_environment: str = 'sandbox'
+    daraja_base_url: str = ''
     daraja_consumer_key: str = ''
     daraja_consumer_secret: str = ''
     daraja_shortcode: str = ''
@@ -50,12 +51,30 @@ class Settings(BaseSettings):
     daraja_initiator_name: str = ''
     daraja_security_credential: str = ''
     daraja_stk_callback_url: str = ''
+    daraja_callback_ip_allowlist: str = ''
     daraja_b2c_result_url: str = ''
     daraja_b2c_timeout_url: str = ''
 
     @property
+    def resolved_daraja_base_url(self) -> str:
+        """Resolve Daraja's host without ever falling back to a live host silently."""
+        explicit = self.daraja_base_url.strip().rstrip('/')
+        if explicit:
+            return explicit
+        environment = self.daraja_environment.strip().lower()
+        if environment == 'sandbox':
+            return 'https://sandbox.safaricom.co.ke'
+        if environment == 'production':
+            return 'https://api.safaricom.co.ke'
+        raise ValueError('DARAJA_ENVIRONMENT must be sandbox or production')
+
+    @property
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(',') if origin.strip()]
+
+    @property
+    def daraja_callback_ip_list(self) -> set[str]:
+        return {item.strip() for item in self.daraja_callback_ip_allowlist.split(',') if item.strip()}
 
     @property
     def resolved_supabase_jwt_issuer(self) -> str:

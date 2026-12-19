@@ -129,9 +129,31 @@ CREATE TABLE payment_records (
     purpose text NOT NULL CHECK (purpose IN ('WITHDRAWAL_FEE', 'REPAYMENT')),
     amount_minor bigint NOT NULL CHECK (amount_minor > 0),
     external_reference text UNIQUE,
-    recorded_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP
+    recorded_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    payment_status text NOT NULL DEFAULT 'pending' CHECK (payment_status IN ('pending', 'confirmed', 'failed', 'reversed')),
+    provider text CHECK (provider IS NULL OR provider = 'SAFARICOM_MPESA'),
+    provider_transaction_id text,
+    provider_request_id text,
+    confirmed_at timestamptz,
+    callback_payload_sha256 text
 );
 CREATE INDEX payment_records_application_idx ON payment_records(application_id);
+CREATE UNIQUE INDEX payment_records_provider_request_uidx ON payment_records(provider, provider_request_id) WHERE provider_request_id IS NOT NULL;
+CREATE UNIQUE INDEX payment_records_provider_transaction_uidx ON payment_records(provider, provider_transaction_id) WHERE provider_transaction_id IS NOT NULL;
+
+CREATE TABLE payment_provider_events (
+    id uuid PRIMARY KEY,
+    provider text NOT NULL CHECK (provider = 'SAFARICOM_MPESA'),
+    provider_event_key text NOT NULL,
+    payment_id uuid REFERENCES payment_records(id),
+    event_type text NOT NULL CHECK (event_type = 'PAYMENT_CONFIRMED'),
+    payload_sha256 text NOT NULL,
+    signature_verified boolean NOT NULL,
+    processing_status text NOT NULL CHECK (processing_status IN ('processed', 'rejected')),
+    received_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    processed_at timestamptz,
+    UNIQUE (provider, provider_event_key)
+);
 
 CREATE TABLE repayment_allocations (
     payment_id uuid NOT NULL REFERENCES payment_records(id),

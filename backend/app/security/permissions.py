@@ -19,6 +19,10 @@ READ_ROLES = frozenset({
 REVIEW_ROLES = frozenset({"super_admin", "operations_manager", "loan_officer"})
 OFFER_ROLES = frozenset({"super_admin", "operations_manager", "loan_officer"})
 SUPPORT_ROLES = frozenset({"super_admin", "operations_manager", "customer_support"})
+PAYMENT_READ_ROLES = frozenset({"super_admin", "operations_manager", "finance_officer", "auditor"})
+FINANCE_ROLES = frozenset({"super_admin", "finance_officer"})
+STAFF_ADMIN_ROLES = frozenset({"super_admin"})
+PRICING_ROLES = frozenset({"super_admin", "operations_manager", "risk_officer"})
 
 
 def require_role(ctx, allowed: frozenset[str]):
