@@ -48,6 +48,10 @@ CREATE TABLE borrower_profiles (
     account_reference text NOT NULL UNIQUE,
     display_name text NOT NULL,
     national_id_number text NOT NULL,
+    auth_user_id text UNIQUE,
+    account_status text NOT NULL DEFAULT 'pending' CHECK (account_status IN ('pending','active','suspended','disabled')),
+    national_id_last4_hmac text,
+    email text,
     created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -60,6 +64,7 @@ CREATE TABLE loan_applications (
         'OFFER_READY', 'OFFER_ACCEPTED', 'FEE_PAYMENT_PENDING', 'FEE_CONFIRMED',
         'PROCESSING', 'DISBURSEMENT_PENDING', 'DISBURSED', 'DECLINED', 'CANCELLED'
     )),
+    public_reference text UNIQUE,
     created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
     submitted_at timestamptz
 );
@@ -71,6 +76,8 @@ CREATE TABLE application_events (
     previous_status text,
     next_status text NOT NULL,
     event_number integer NOT NULL CHECK (event_number > 0),
+    actor_user_id text,
+    actor_kind text CHECK (actor_kind IS NULL OR actor_kind IN ('borrower','staff','system')),
     recorded_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE (application_id, event_number)
 );

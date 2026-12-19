@@ -39,9 +39,12 @@ export default function ApplicationPage({ amount, fee }) {
     }
 
     let reviewController;
+    let reviewedPrincipal = null;
     async function refreshReview() {
       reviewController?.abort();
       reviewController = new AbortController();
+      const controller = reviewController;
+      reviewedPrincipal = null;
       const accountPanel = wizard.querySelector('.wiz-step-panel[data-panel="1"]');
       const loanPanel = wizard.querySelector('.wiz-step-panel[data-panel="2"]');
       const applicant = accountPanel?.querySelector('.form-group input[type="text"]')?.value.trim() || '—';
@@ -53,8 +56,9 @@ export default function ApplicationPage({ amount, fee }) {
       });
       show([applicant, product, formatShillings(principal), 'Loading quote…', '—', '12 months', '—', '—', 'As shown in your loan agreement']);
       try {
-        const quote = await getLoanQuote(principal, reviewController.signal);
-        if (currentStep !== 6) return;
+        const quote = await getLoanQuote(principal, controller.signal);
+        if (currentStep !== 6 || controller.signal.aborted) return;
+        reviewedPrincipal = Number(quote.principal);
         show([
           applicant, product, formatShillings(quote.principal),
           formatShillings(quote.withdrawal_fee) + (quote.refund_preview ? ' · proposed return if charged' : ''),
@@ -71,7 +75,10 @@ export default function ApplicationPage({ amount, fee }) {
     }
 
     function showStep(step) {
-      if (step !== 6) reviewController?.abort();
+      if (step !== 6) {
+        reviewController?.abort();
+        reviewedPrincipal = null;
+      }
       currentStep = Math.max(1, Math.min(6, step));
       if (currentStep === 6) refreshReview();
       panels.forEach((panel) => panel.classList.toggle('active', Number(panel.dataset.panel) === currentStep));
@@ -141,6 +148,10 @@ export default function ApplicationPage({ amount, fee }) {
       const business = fields(3);
       const payment = fields(5);
       const value = (field) => field?.value.trim() || '';
+      if (reviewedPrincipal === null || reviewedPrincipal !== Number(value(loan[1]))) {
+        setError('Please wait for a valid loan quote before submitting. Return to the loan details to try again.');
+        return;
+      }
       const details = {
         product: value(loan[0]), purpose: value(loan[3]), description: value(loan[4]),
         business_type: value(business[0]), county: value(business[1]),
@@ -175,7 +186,7 @@ export default function ApplicationPage({ amount, fee }) {
 
   return (
     <main className="application-page">
-      <a className="application-back" href="#home">← Back to Hustler Loans</a>
+      <a className="application-back" href="/">← Back to Hustler Loans</a>
       <div className="application-page-heading">
         <span className="sec-eyebrow">Loan Application</span>
         <h1>Apply in <em>Six Simple Steps</em></h1>

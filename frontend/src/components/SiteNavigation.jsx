@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import HtmlMarkup from './HtmlMarkup.jsx';
 import { siteNavigationMarkup } from '../markup/site-navigation.js';
 
-export default function SiteNavigation() {
+export default function SiteNavigation({ page = 'home' }) {
   useEffect(() => {
     const menuButton = document.querySelector('.nav-menu-toggle');
     const links = document.querySelector('.nav-links');
@@ -42,9 +42,13 @@ export default function SiteNavigation() {
     };
   }, []);
 
-  const navigation = siteNavigationMarkup.replace(
+  const navigation = siteNavigationMarkup.replace(' class="active"', '').replace(
     'href="#" class="btn-nav-login">Login',
     'href="/dashboard" class="btn-nav-login">My account'
   );
-  return <HtmlMarkup html={navigation} />;
+  const activeNavigation = navigation.replace(
+    '<a href="#' + page + '">',
+    '<a href="#' + page + '" class="active" aria-current="page">',
+  );
+  return <HtmlMarkup html={activeNavigation} />;
 }

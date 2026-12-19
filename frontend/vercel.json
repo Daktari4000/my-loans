@@ -1,0 +1,15 @@
+{
+  "rewrites": [
+    { "source": "/loans", "destination": "/index.html" },
+    { "source": "/calculator", "destination": "/index.html" },
+    { "source": "/apply", "destination": "/index.html" },
+    { "source": "/application", "destination": "/index.html" },
+    { "source": "/impact", "destination": "/index.html" },
+    { "source": "/compliance", "destination": "/index.html" },
+    { "source": "/compliance/:section", "destination": "/index.html" },
+    { "source": "/faqs", "destination": "/index.html" },
+    { "source": "/contact", "destination": "/index.html" },
+    { "source": "/investors", "destination": "/index.html" },
+    { "source": "/login", "destination": "/index.html" }
+  ]
+}

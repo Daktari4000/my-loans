@@ -12,6 +12,7 @@ from uuid import uuid4
 from app.applications.state import validate_transition
 from app.applications.details import application_details
 from app.applications.service import prepare_application
+from app.applications.tracking import new_public_reference
 from app.ledger.service import LedgerEntry, validate_balanced
 from app.loans.service import Instalment
 from app.pricing.service import quote_package
@@ -74,10 +75,14 @@ class LendingStore:
         # The request record contains a digest-free reference to the profile only.
         # Profile creation is naturally unique by account reference.
         profile_id = identifier()
+        last4_hmac = self._national_id_last4_hmac(national_id_number)
+
         def action():
             self.execute(
-                "INSERT INTO public.borrower_profiles (id, account_reference, display_name, national_id_number) "
-                "VALUES (%s, %s, %s, %s)", (profile_id, account_reference, full_name, national_id_number)
+                "INSERT INTO public.borrower_profiles "
+                "(id, account_reference, display_name, national_id_number, national_id_last4_hmac) "
+                "VALUES (%s, %s, %s, %s, %s)",
+                (profile_id, account_reference, full_name, national_id_number, last4_hmac),
             )
         # Do not persist national ID or name in request payloads.
         result = self.once(key, "create_profile", [account_reference], profile_id, action)
@@ -87,6 +92,20 @@ class LendingStore:
         if (stored_name, stored_id) != (full_name, national_id_number):
             raise ValueError("Request key already used for different profile details")
         return result
+
+    def _national_id_last4_hmac(self, national_id_number):
+        """Store a keyed last-four fingerprint when the server secret is configured.
+
+        The full national ID remains in the existing profile column. The
+        fingerprint is the only value used by the supplementary identity check.
+        """
+        from app.config import get_settings
+        from app.security.id_check import fingerprint_last4
+
+        secret = get_settings().id_last4_hmac_key
+        if not secret:
+            return None
+        return fingerprint_last4(national_id_number[-4:], secret)
 
     def transition(self, application_id, target, reference=None):
         current, = self.one(
@@ -99,8 +118,11 @@ class LendingStore:
             (application_id,),
         )
         self.execute(
-            "INSERT INTO public.application_events (id, application_id, previous_status, next_status, event_number) "
-            "VALUES (%s, %s, %s, %s, %s)", (identifier(), application_id, current, target, event_number)
+            "INSERT INTO public.application_events "
+            "(id, application_id, previous_status, next_status, event_number, actor_user_id, actor_kind) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+            (identifier(), application_id, current, target, event_number,
+             getattr(self, "actor_user_id", None), getattr(self, "actor_kind", None)),
         )
         self.execute(
             "INSERT INTO public.notifications (id, application_id, event_type) VALUES (%s, %s, %s)",
@@ -111,6 +133,8 @@ class LendingStore:
         quote = quote_package(amount)
         details = application_details({} if details is None else details)
         application_id = identifier()
+        public_reference = self._allocate_public_reference()
+
         def action():
             self.one("SELECT id FROM public.borrower_profiles WHERE id = %s", (borrower_id,))
             rule = self.one(
@@ -122,8 +146,9 @@ class LendingStore:
             if tuple(rule) != (minor(quote.withdrawal_fee), 160, "separate"):
                 raise ValueError("Approved pricing differs from the implemented calculation")
             self.execute(
-                "INSERT INTO public.loan_applications (id, borrower_id, application_details) VALUES (%s, %s, %s::jsonb)",
-                (application_id, borrower_id, json.dumps(details)),
+                "INSERT INTO public.loan_applications (id, borrower_id, application_details, public_reference) "
+                "VALUES (%s, %s, %s::jsonb, %s)",
+                (application_id, borrower_id, json.dumps(details), public_reference),
             )
             self.execute(
                 "INSERT INTO public.application_quotes (id, application_id, version_code, principal_minor, "
@@ -140,6 +165,16 @@ class LendingStore:
         if stored != details:
             raise ValueError("Request key already used for different application details")
         return result
+
+    def _allocate_public_reference(self):
+        for _ in range(5):
+            candidate = new_public_reference()
+            existing = self.execute(
+                "SELECT 1 FROM public.loan_applications WHERE public_reference = %s", (candidate,)
+            ).fetchone()
+            if existing is None:
+                return candidate
+        raise ValueError("Could not allocate a tracking reference")
 
     def start_review(self, application_id, *, key):
         return self.once(key, "start_review", [str(application_id)], str(application_id),

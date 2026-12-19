@@ -1,0 +1,57 @@
+from typing import Callable
+
+from fastapi import Depends, HTTPException
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from supabase import Client, create_client
+
+from app.config import get_settings
+from app.security.jwt import verify_access_token
+
+bearer = HTTPBearer(auto_error=False)
+
+
+def get_db() -> Client:
+    settings = get_settings()
+    if not settings.supabase_url or not settings.supabase_service_role_key:
+        raise RuntimeError("Supabase server credentials are required")
+    return create_client(settings.supabase_url, settings.supabase_service_role_key)
+
+
+def current_claims(credentials: HTTPAuthorizationCredentials | None = Depends(bearer)):
+    if not credentials or credentials.scheme.lower() != "bearer":
+        raise HTTPException(status_code=401, detail="Authentication required")
+    return verify_access_token(credentials.credentials)
+
+
+def borrower_context(claims=Depends(current_claims), db=Depends(get_db)):
+    row = (
+        db.table("borrower_profiles")
+        .select("id,auth_user_id,account_status,national_id_last4_hmac")
+        .eq("auth_user_id", claims["sub"])
+        .maybe_single()
+        .execute()
+    ).data
+    if not row or row.get("account_status") != "active":
+        raise HTTPException(status_code=403, detail="Borrower account unavailable")
+    return {"claims": claims, "profile": row, "db": db}
+
+
+def staff_context(claims=Depends(current_claims), db=Depends(get_db)):
+    row = (
+        db.table("staff_members")
+        .select("id,auth_user_id,email,role,status")
+        .eq("auth_user_id", claims["sub"])
+        .maybe_single()
+        .execute()
+    ).data
+    if not row or row.get("status") != "active":
+        raise HTTPException(status_code=403, detail="Staff access denied")
+    return {"claims": claims, "staff": row, "db": db}
+
+
+def staff_roles(*roles: str) -> Callable:
+    def check(ctx=Depends(staff_context)):
+        if ctx["staff"]["role"] not in roles:
+            raise HTTPException(status_code=403, detail="Insufficient permission")
+        return ctx
+    return check

@@ -16,12 +16,16 @@ class Settings(BaseSettings):
     app_env: str = 'development'
     api_prefix: str = '/api/v1'
     frontend_origin: str = 'http://localhost:3000'
+    cors_origins: str = 'http://localhost:5173,http://localhost:3000'
 
     database_url: str = ''
     supabase_url: str = ''
     supabase_publishable_key: str = ''
     supabase_secret_key: str = ''
-    database_url: str = ''
+    supabase_service_role_key: str = ''
+    supabase_jwt_issuer: str = ''
+    supabase_jwt_audience: str = 'authenticated'
+    id_last4_hmac_key: str = ''
     supabase_storage_bucket: str = ''
 
     daraja_environment: str = 'sandbox'
@@ -34,6 +38,10 @@ class Settings(BaseSettings):
     daraja_stk_callback_url: str = ''
     daraja_b2c_result_url: str = ''
     daraja_b2c_timeout_url: str = ''
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [origin.strip() for origin in self.cors_origins.split(',') if origin.strip()]
 
 
 @lru_cache
