@@ -37,6 +37,11 @@ role supplied by the browser.
    original result rather than creating a second profile or application.
 7. Pending users receive the application result but cannot use the borrower
    dashboard. Suspended and disabled profiles are denied with a safe `403`.
+8. The borrower dashboard resolves `/api/v1/security/me` before loading borrower
+   data. An active staff identity is redirected to `/admin`; a pending,
+   suspended, disabled or otherwise unassociated identity receives an explicit
+   application/account-state message instead of a misleading preview-service
+   error.
 
 ## Identity and data handling
 
@@ -114,6 +119,22 @@ commit them or place them in frontend source:
 
 The service-role key and HMAC key must remain backend-only. Frontend builds may
 contain only the Supabase publishable key, never a service-role or secret key.
+
+## Supplied integration package review
+
+The supplied `hustler-borrower-auth-integration.zip` was inspected rather than
+copied over the checkout. Its route-gate concept was adapted to the existing
+borrower dashboard through the already implemented `/security/me` endpoint.
+The package's second Supabase client and password/OTP registration screens were
+not imported: this project already has one shared Supabase client and an
+approved passwordless email-link borrower flow, and introducing a competing
+password or PIN system would create an authentication path that is not part of
+the current product decision. The existing Hustler Loans colors, typography,
+layout and navigation were left unchanged.
+
+This integration added no database schema objects and required no new
+migration. The live borrower authorization fields and backend endpoint were
+verified before the frontend gate was connected.
 
 Before production enablement, reconcile the local migration files with the
 hosted migration history, configure a reviewed staff activation workflow for

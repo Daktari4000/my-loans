@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import BorrowerLogin from '../../components/BorrowerLogin.jsx';
 import { supabase } from '../../lib/supabase.js';
+import { fetchWithBearer } from '../../lib/authenticatedFetch.js';
 import { getBorrowerView } from '../../services/api/borrowerViews.js';
 import { createLendingActionClient } from '../../services/api/lendingActions.js';
 import './borrower.css';
@@ -51,6 +52,8 @@ function currentPage() {
 export default function BorrowerDashboardPage() {
   const [active, setActiveState] = useState(currentPage);
   const [authState, setAuthState] = useState('loading');
+  const [accountState, setAccountState] = useState('checking');
+  const [accountMessage, setAccountMessage] = useState('');
   function setActive(id) {
     if (!NAV.some(item => item.id === id)) return;
     setActiveState(id);
@@ -68,12 +71,49 @@ export default function BorrowerDashboardPage() {
       return undefined;
     }
     let mounted = true;
-    supabase.auth.getSession().then(({ data, error }) => {
+    async function resolveSession(session, sessionError = null) {
       if (!mounted) return;
-      setAuthState(error || !data.session ? 'signed-out' : 'signed-in');
-    });
+      if (sessionError || !session) {
+        setAccountState('checking');
+        setAccountMessage('');
+        setAuthState('signed-out');
+        return;
+      }
+      try {
+        const response = await fetchWithBearer('/api/v1/security/me', {}, {
+          getToken: async () => session.access_token,
+        });
+        if (!mounted) return;
+        if (response.ok) {
+          const identity = await response.json();
+          if (identity.account_type === 'staff') {
+            window.location.replace('/admin');
+            return;
+          }
+          if (identity.account_type === 'borrower') {
+            setAccountState('allowed');
+            setAccountMessage('');
+            setAuthState('signed-in');
+            return;
+          }
+        }
+        if (response.status === 403) {
+          setAccountState('unavailable');
+          setAccountMessage('Your borrower account is not active yet. Continue your application to complete account setup.');
+          setAuthState('signed-in');
+          return;
+        }
+        throw new Error('The account service is temporarily unavailable. Please try again.');
+      } catch (error) {
+        if (!mounted) return;
+        setAccountState('unavailable');
+        setAccountMessage(error.message || 'The account service is temporarily unavailable. Please try again.');
+        setAuthState('signed-in');
+      }
+    }
+    supabase.auth.getSession().then(({ data, error }) => resolveSession(data?.session, error));
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (mounted) setAuthState(session ? 'signed-in' : 'signed-out');
+      resolveSession(session);
     });
     return () => {
       mounted = false;
@@ -118,14 +158,15 @@ export default function BorrowerDashboardPage() {
       const ov = value(0, null);
       setOverview(ov); setApplications(list(1)); setOffers(list(2)); setPayments(list(3));
       setProfile(value(4, null)); setTickets(list(5));
-      if (results.some(result => result.status === "rejected")) setError("Borrower data is unavailable. The account services are not connected in this preview.");
+      const failed = results.find(result => result.status === "rejected");
+      if (failed) setError(failed.reason?.message || "Borrower data is unavailable. Please try again.");
     } catch (e) { setError(e.message); }
     finally { setLoading(false); }
   }
 
   useEffect(() => {
-    if (authState === 'signed-in') refresh();
-  }, [authState]);
+    if (authState === 'signed-in' && accountState === 'allowed') refresh();
+  }, [authState, accountState]);
 
   async function runAction(path, payload, message) {
     if (actionBusy) return false;
@@ -196,6 +237,8 @@ export default function BorrowerDashboardPage() {
   if (authState === 'loading') return <main className="main"><div className="loading">Checking your secure sign-in…</div></main>;
   if (authState === 'unconfigured') return <main className="main"><div className="alert error">Secure sign-in is not configured.</div></main>;
   if (authState === 'signed-out') return <BorrowerLogin redirectTo={window.location.pathname} />;
+  if (accountState === 'checking') return <main className="main"><div className="loading">Checking your borrower access…</div></main>;
+  if (accountState === 'unavailable') return <main className="main"><div className="alert error">{accountMessage} <a href="/application">Continue to your application →</a></div></main>;
 
   return (
     <div className="app-shell">
