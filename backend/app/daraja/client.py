@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 import base64
 import json
+import time
 from typing import Callable
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -42,6 +43,14 @@ class DarajaStatusResult:
     result_description: str | None = None
 
 
+@dataclass(frozen=True)
+class DarajaB2CResult:
+    originator_conversation_id: str
+    conversation_id: str
+    response_code: str
+    response_description: str
+
+
 def normalize_msisdn(value: str) -> str:
     """Normalize Kenyan mobile input to Daraja's 2547XXXXXXXX format."""
     digits = ''.join(ch for ch in str(value).strip() if ch.isdigit())
@@ -67,6 +76,7 @@ class DarajaClient:
         self.settings = settings or get_settings()
         self.transport = transport or self._default_transport
         self._token: str | None = None
+        self._token_expires_at = 0.0
 
     def _base_url(self) -> str:
         allowed_hosts = {'https://sandbox.safaricom.co.ke', 'https://api.safaricom.co.ke'}
@@ -117,7 +127,7 @@ class DarajaClient:
         return data
 
     def access_token(self) -> str:
-        if self._token:
+        if self._token and time.time() < self._token_expires_at - 30:
             return self._token
         self._require(self.settings.daraja_consumer_key, self.settings.daraja_consumer_secret)
         credentials = base64.b64encode(
@@ -140,6 +150,11 @@ class DarajaClient:
         if status >= 400 or not isinstance(token, str) or not token:
             raise DarajaError('Safaricom authentication failed', retryable=status >= 500)
         self._token = token
+        try:
+            lifetime = int(data.get('expires_in', 300))
+        except (TypeError, ValueError):
+            lifetime = 300
+        self._token_expires_at = time.time() + max(lifetime, 60)
         return token
 
     def initiate_stk_push(self, *, amount_minor: int, phone_number: str,
@@ -204,6 +219,57 @@ class DarajaClient:
             response_description=str(response.get('ResponseDescription') or response.get('errorMessage') or ''),
             result_code=str(response.get('ResultCode')) if response.get('ResultCode') is not None else None,
             result_description=str(response.get('ResultDesc')) if response.get('ResultDesc') is not None else None,
+        )
+
+    def initiate_b2c_payment(self, *, amount_minor: int, phone_number: str,
+                             transaction_description: str = 'Loan disbursement',
+                             occasion: str = 'Loan disbursement') -> DarajaB2CResult:
+        """Submit a B2C payout request without treating acceptance as settlement.
+
+        The provider callback remains the only trusted boundary for marking a
+        disbursement confirmed.  Initiator credentials and the security
+        credential are read only on the server and are never returned or logged.
+        """
+        self._require(
+            self.settings.daraja_shortcode,
+            self.settings.daraja_initiator_name,
+            self.settings.daraja_security_credential,
+            self.settings.daraja_b2c_result_url,
+            self.settings.daraja_b2c_timeout_url,
+        )
+        if amount_minor <= 0 or amount_minor % 100:
+            raise DarajaError('Daraja requires a positive whole-KSh amount')
+        phone = normalize_msisdn(phone_number)
+        description = transaction_description.strip()[:100] or 'Loan disbursement'
+        occasion = occasion.strip()[:100] or 'Loan disbursement'
+        payload = {
+            'InitiatorName': self.settings.daraja_initiator_name,
+            'SecurityCredential': self.settings.daraja_security_credential,
+            'CommandID': 'BusinessPayment',
+            'Amount': amount_minor // 100,
+            'PartyA': int(self.settings.daraja_shortcode),
+            'PartyB': int(phone),
+            'Remarks': description,
+            'QueueTimeOutURL': self.settings.daraja_b2c_timeout_url,
+            'ResultURL': self.settings.daraja_b2c_result_url,
+            'Occasion': occasion,
+        }
+        response = self._json_request(
+            'POST', '/mpesa/b2c/v1/paymentrequest',
+            {'Authorization': f'Bearer {self.access_token()}'}, payload,
+        )
+        response_code = str(response.get('ResponseCode') or '')
+        if response_code != '0':
+            raise DarajaError(str(response.get('errorMessage') or response.get('ResponseDescription') or 'B2C request rejected'))
+        originator = response.get('OriginatorConversationID')
+        conversation = response.get('ConversationID')
+        if not isinstance(originator, str) or not originator.strip() or not isinstance(conversation, str) or not conversation.strip():
+            raise DarajaError('Safaricom returned an incomplete B2C response', retryable=True)
+        return DarajaB2CResult(
+            originator_conversation_id=originator.strip(),
+            conversation_id=conversation.strip(),
+            response_code=response_code,
+            response_description=str(response.get('ResponseDescription') or ''),
         )
 
 

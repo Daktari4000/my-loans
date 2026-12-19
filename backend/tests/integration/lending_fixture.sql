@@ -172,6 +172,50 @@ CREATE TABLE disbursement_records (
     recorded_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE disbursement_attempts (
+    id uuid PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
+    application_id uuid NOT NULL REFERENCES loan_applications(id),
+    recipient_msisdn text NOT NULL,
+    amount_minor bigint NOT NULL CHECK (amount_minor > 0),
+    first_due date NOT NULL,
+    status text NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'submitting', 'submitted', 'confirmed', 'failed')),
+    provider text NOT NULL DEFAULT 'SAFARICOM_MPESA_B2C'
+        CHECK (provider = 'SAFARICOM_MPESA_B2C'),
+    originator_conversation_id text,
+    conversation_id text,
+    provider_transaction_id text,
+    provider_result_code text,
+    provider_result_description text,
+    callback_payload_sha256 text,
+    created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    confirmed_at timestamptz
+);
+CREATE INDEX disbursement_attempts_application_idx ON disbursement_attempts(application_id, created_at DESC);
+CREATE UNIQUE INDEX disbursement_attempts_originator_uidx
+    ON disbursement_attempts(provider, originator_conversation_id)
+    WHERE originator_conversation_id IS NOT NULL;
+CREATE UNIQUE INDEX disbursement_attempts_conversation_uidx
+    ON disbursement_attempts(provider, conversation_id)
+    WHERE conversation_id IS NOT NULL;
+CREATE UNIQUE INDEX disbursement_attempts_transaction_uidx
+    ON disbursement_attempts(provider, provider_transaction_id)
+    WHERE provider_transaction_id IS NOT NULL;
+
+CREATE TABLE disbursement_provider_events (
+    id uuid PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
+    provider text NOT NULL CHECK (provider = 'SAFARICOM_MPESA_B2C'),
+    provider_event_key text NOT NULL,
+    disbursement_attempt_id uuid REFERENCES disbursement_attempts(id),
+    event_type text NOT NULL CHECK (event_type = 'DISBURSEMENT_RESULT'),
+    payload_sha256 text NOT NULL,
+    signature_verified boolean NOT NULL DEFAULT 0,
+    processing_status text NOT NULL CHECK (processing_status IN ('processed', 'rejected')),
+    processed_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (provider, provider_event_key)
+);
+
 CREATE TABLE ledger_journals (
     id uuid PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
     reference text NOT NULL UNIQUE,

@@ -1,9 +1,10 @@
 # Deployment and local setup
 
-> Current status: deployment foundation only. The full borrower application,
-> tracking, loan, repayment and trusted payment-confirmation workflows remain
-> incomplete. The Supabase migration in `supabase/migrations/` must be reconciled
-> against the target project and tested before application.
+> Current status: application code is ready for controlled deployment. The
+> linked Supabase production project has the lending, financial-integrity and
+> Safaricom B2C attempt migrations applied. Safaricom STK/B2C callback smoke
+> tests, public HTTPS callbacks, provider approval and the backend hosting
+> target remain release gates.
 
 ## Local frontend
 
@@ -13,7 +14,7 @@ From the repository root, run `Set-Location frontend`, `npm ci`, and `npm run de
 
 From the repository root, run `python -m venv backend/.venv`. Install the current project with `backend/.venv/Scripts/python.exe -m pip install -e ./backend`. Run the available pricing tests from `backend/` with `python -m unittest discover -s tests/unit -v`.
 
-The API entry point is currently a placeholder and cannot serve HTTP requests. Copy `backend/.env.example` to `backend/.env` only if the local file does not already exist. The settings module reads that file.
+The API entry point is a FastAPI application. Copy `backend/.env.example` to `backend/.env` only if the local file does not already exist. The settings module reads that file.
 
 ## Environment values
 
@@ -33,8 +34,10 @@ The API entry point is currently a placeholder and cannot serve HTTP requests. C
 | DARAJA_SHORTCODE / DARAJA_PASSKEY | Safaricom business integration details |
 | DARAJA_INITIATOR_NAME / DARAJA_SECURITY_CREDENTIAL | Business integration configuration |
 | DARAJA_STK_CALLBACK_URL / DARAJA_B2C_RESULT_URL / DARAJA_B2C_TIMEOUT_URL | Public addresses of the deployed callback handlers |
+| DARAJA_CALLBACK_IP_ALLOWLIST | Provider callback source IPs enforced at the edge/application boundary |
+| DARAJA_B2C_ADMIN_ENABLED | Defaults to `false`; permits only an explicit authorized finance/admin action after staging approval |
 
-These settings describe intended integrations. The application does not currently use them to process payments.
+The backend uses these settings for STK collection, STK status queries, and the manually initiated B2C disbursement workflow. A provider acknowledgment is never treated as settlement; callbacks remain authoritative. No automated approval or disbursement worker is permitted.
 
 ## Hosting plan
 
@@ -42,7 +45,13 @@ For Vercel, select `frontend` as the project root, use the Vite preset and set t
 
 A Python hosting deployment requires a working ASGI application and installed FastAPI server dependencies. These are still outstanding. Refer to the [Vercel Python runtime](https://vercel.com/docs/functions/runtimes/python) for current deployment requirements.
 
-Supabase is the planned PostgreSQL host. Database migrations have not been implemented or applied by this refactor. Use a development project for migration work and review the schema before applying changes to production. See [Supabase database documentation](https://supabase.com/docs/guides/database/overview).
+Supabase is the PostgreSQL host. The linked project `ufehwksvcqvuckegxstw`
+has the financial-integrity migration `20261219000500` and the Safaricom B2C
+provider-attempt migration `20261219000600` applied and verified. The earlier
+hosted migrations use different timestamps/names from the local historical
+copies and were not replayed. Keep `DARAJA_B2C_ADMIN_ENABLED=false` until the
+callback smoke matrix, HTTPS callback routing, IP allowlist and provider
+approval are complete. See [Supabase database documentation](https://supabase.com/docs/guides/database/overview).
 
 ## Git Bash commands
 

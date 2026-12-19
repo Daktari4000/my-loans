@@ -6,6 +6,7 @@ the caller. Confirmed payment methods are for trusted internal reconciliation.
 
 from datetime import date
 from decimal import Decimal
+import hashlib
 import hmac
 import json
 from uuid import UUID, uuid4
@@ -510,6 +511,151 @@ class LendingStore:
     def mark_disbursement_pending(self, application_id, *, key):
         return self.once(key, "mark_disbursement_pending", [str(application_id)], str(application_id),
                          lambda: self.transition(application_id, "DISBURSEMENT_PENDING"))
+
+    def create_disbursement_attempt(self, application_id, recipient_msisdn, first_due: date, *, key):
+        """Create one provider payout attempt before any money is sent.
+
+        The attempt is deliberately separate from ``disbursement_records``:
+        that table requires a loan, while a loan must not exist until the
+        provider has independently confirmed the payout.
+        """
+        recipient_msisdn = str(recipient_msisdn).strip()
+        if not recipient_msisdn or not isinstance(first_due, date):
+            raise ValueError("A recipient and due date are required")
+        attempt_id = identifier()
+        recipient_fingerprint = hashlib.sha256(recipient_msisdn.encode('utf-8')).hexdigest()
+
+        def action():
+            status, principal, details = self.one(
+                "SELECT a.status, q.principal_minor, a.application_details "
+                "FROM public.loan_applications a "
+                "JOIN public.application_quotes q ON q.application_id = a.id "
+                "WHERE a.id = %s", (application_id,),
+            )
+            if status != 'PROCESSING':
+                raise ValueError("The application is not ready for disbursement")
+            if isinstance(details, str):
+                details = json.loads(details)
+            stored_phone = details.get('mpesa_phone') if isinstance(details, dict) else None
+            if not stored_phone:
+                raise ValueError("The application has no recorded M-Pesa disbursement number")
+            from app.daraja.client import normalize_msisdn
+            try:
+                if normalize_msisdn(stored_phone) != recipient_msisdn:
+                    raise ValueError("Recipient number does not match the application")
+            except ValueError as exc:
+                if str(exc) == "Recipient number does not match the application":
+                    raise
+                raise ValueError("The application has an invalid M-Pesa disbursement number") from exc
+            active = self.execute(
+                "SELECT id FROM public.disbursement_attempts "
+                "WHERE application_id = %s AND status IN ('pending','submitting','submitted') "
+                "ORDER BY created_at DESC LIMIT 1", (application_id,),
+            ).fetchone()
+            if active:
+                raise ValueError("A disbursement request is already in progress")
+            self.transition(application_id, 'DISBURSEMENT_PENDING')
+            self.execute(
+                "INSERT INTO public.disbursement_attempts "
+                "(id, application_id, recipient_msisdn, amount_minor, first_due, status, provider) "
+                "VALUES (%s,%s,%s,%s,%s,'pending','SAFARICOM_MPESA_B2C')",
+                (attempt_id, application_id, recipient_msisdn, principal, first_due.isoformat()),
+            )
+
+        self.once(
+            key,
+            "create_disbursement_attempt",
+            [str(application_id), recipient_fingerprint, first_due.isoformat()],
+            attempt_id,
+            action,
+        )
+        return self.disbursement_attempt(attempt_id)
+
+    def disbursement_attempt(self, attempt_id):
+        row = self.one(
+            "SELECT id, application_id, recipient_msisdn, amount_minor, first_due, status, provider, "
+            "originator_conversation_id, conversation_id, provider_transaction_id, provider_result_code, "
+            "provider_result_description, created_at, updated_at, confirmed_at "
+            "FROM public.disbursement_attempts WHERE id = %s", (attempt_id,),
+        )
+        return {
+            'id': str(row[0]), 'application_id': str(row[1]), 'recipient_msisdn': row[2],
+            'amount_minor': int(row[3]), 'first_due': str(row[4]), 'status': row[5],
+            'provider': row[6], 'originator_conversation_id': row[7],
+            'conversation_id': row[8], 'provider_transaction_id': row[9],
+            'provider_result_code': row[10], 'provider_result_description': row[11],
+            'created_at': row[12], 'updated_at': row[13], 'confirmed_at': row[14],
+        }
+
+    def claim_disbursement_attempt(self, attempt_id):
+        cursor = self.execute(
+            "UPDATE public.disbursement_attempts SET status = 'submitting', updated_at = now() "
+            "WHERE id = %s AND status = 'pending'", (attempt_id,),
+        )
+        return bool(cursor.rowcount)
+
+    def attach_disbursement_provider_request(self, attempt_id, *, originator_conversation_id,
+                                             conversation_id, response_code, response_description):
+        self.execute(
+            "UPDATE public.disbursement_attempts SET status = 'submitted', "
+            "originator_conversation_id = %s, conversation_id = %s, provider_result_code = %s, "
+            "provider_result_description = %s, updated_at = now() WHERE id = %s",
+            (originator_conversation_id, conversation_id, response_code, response_description, attempt_id),
+        )
+        return self.disbursement_attempt(attempt_id)
+
+    def fail_disbursement_attempt(self, attempt_id, *, result_code=None, result_description=None):
+        row = self.one(
+            "SELECT application_id, status FROM public.disbursement_attempts WHERE id = %s FOR UPDATE",
+            (attempt_id,),
+        )
+        self.execute(
+            "UPDATE public.disbursement_attempts SET status = 'failed', provider_result_code = %s, "
+            "provider_result_description = %s, updated_at = now() WHERE id = %s",
+            (result_code, result_description, attempt_id),
+        )
+        if row[1] == 'submitting' or row[1] == 'submitted':
+            self.transition(row[0], 'PROCESSING', result_description or 'Provider disbursement failed')
+
+    def find_disbursement_attempt_for_callback(self, originator_conversation_id, conversation_id):
+        return self.execute(
+            "SELECT id, application_id, amount_minor, first_due, status, provider_transaction_id "
+            "FROM public.disbursement_attempts "
+            "WHERE originator_conversation_id = %s AND conversation_id = %s "
+            "ORDER BY created_at DESC LIMIT 1",
+            (originator_conversation_id, conversation_id),
+        ).fetchone()
+
+    def find_disbursement_attempt_by_transaction(self, transaction_id):
+        return self.execute(
+            "SELECT id FROM public.disbursement_attempts "
+            "WHERE provider = 'SAFARICOM_MPESA_B2C' AND provider_transaction_id = %s",
+            (transaction_id,),
+        ).fetchone()
+
+    def record_disbursement_provider_event(self, *, provider_event_key, attempt_id, payload_hash,
+                                           processing_status):
+        if processing_status not in {'processed', 'rejected'}:
+            raise ValueError('Invalid disbursement provider event status')
+        cursor = self.execute(
+            "INSERT INTO public.disbursement_provider_events "
+            "(id, provider, provider_event_key, disbursement_attempt_id, event_type, payload_sha256, "
+            "signature_verified, processing_status, processed_at) "
+            "VALUES (%s,'SAFARICOM_MPESA_B2C',%s,%s,'DISBURSEMENT_RESULT',%s,false,%s,now()) "
+            "ON CONFLICT (provider, provider_event_key) DO NOTHING",
+            (identifier(), provider_event_key, attempt_id, payload_hash, processing_status),
+        )
+        return bool(cursor.rowcount)
+
+    def complete_disbursement_attempt(self, attempt_id, *, transaction_id, result_code, result_description,
+                                      payload_hash, loan_id):
+        self.execute(
+            "UPDATE public.disbursement_attempts SET status = 'confirmed', "
+            "provider_transaction_id = %s, provider_result_code = %s, provider_result_description = %s, "
+            "callback_payload_sha256 = %s, confirmed_at = now(), updated_at = now() WHERE id = %s",
+            (transaction_id, result_code, result_description, payload_hash, attempt_id),
+        )
+        return {'attempt_id': str(attempt_id), 'loan_id': str(loan_id), 'provider_transaction_id': transaction_id}
 
     def record_confirmed_disbursement(self, application_id, amount, external_reference, first_due: date, *, key):
         """Create a loan after an independently confirmed disbursement."""

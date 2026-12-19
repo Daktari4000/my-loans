@@ -23,3 +23,9 @@ class ManualRepaymentInput(BaseModel):
     model_config = {'extra': 'forbid'}
     amount: int = Field(gt=0)
     external_reference: str = Field(min_length=3, max_length=160)
+
+
+class B2CDisbursementInput(BaseModel):
+    model_config = {'extra': 'forbid'}
+    phone_number: str = Field(min_length=9, max_length=16)
+    first_due: str

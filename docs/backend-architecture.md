@@ -35,9 +35,13 @@ Routes accept and return documented data models. Services perform business calcu
 6. An offer can be accepted when the applicable review and business conditions have been met.
 7. If the approved fee workflow requires a separate payment, the account shows the fee and payment status.
 8. After confirmed payment, the planned processing window begins. The account shows progress and the expected deadline.
-9. The final decision and any approved disbursement are recorded. An active loan has a repayment schedule and financial history.
+9. Staff records the final decision. An authorized finance user manually initiates any approved disbursement through the admin system. An active loan has a repayment schedule and financial history.
 
 Submission, offer acceptance, payment confirmation and disbursement are distinct events. A submitted application is not an approved loan. Record the time and reason for each state change. The 72-hour window must never automatically approve a loan when it expires.
+
+No automatic approval or automatic disbursement is allowed. Background jobs may
+send reminders or reconcile an uncertain provider result, but they may not
+approve applications, initiate payouts or create loans.
 
 ## Financial consistency
 

@@ -54,6 +54,9 @@ class Settings(BaseSettings):
     daraja_callback_ip_allowlist: str = ''
     daraja_b2c_result_url: str = ''
     daraja_b2c_timeout_url: str = ''
+    # B2C is never automatic. This flag only permits an explicit finance/admin
+    # request after staging approval; it is disabled by default.
+    daraja_b2c_admin_enabled: bool = False
 
     @property
     def resolved_daraja_base_url(self) -> str:

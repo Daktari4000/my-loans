@@ -262,7 +262,42 @@ function Dashboard({ view }) {
   </>;
 }
 
-function GenericWorkspace({ pageId, view, offset, setOffset, onAction, actionBusy, actionMessage }) {
+function DisbursementDialog({ draft, busy, onClose, onSubmit }) {
+  const [phone, setPhone] = useState(draft?.phone || "");
+  const [firstDue, setFirstDue] = useState("");
+  useEffect(() => {
+    setPhone(draft?.phone || "");
+    setFirstDue("");
+  }, [draft]);
+  if (!draft) return null;
+  return <div className="dialog-backdrop" role="presentation">
+    <section className="dialog-card" role="dialog" aria-modal="true" aria-labelledby="b2c-dialog-title">
+      <div className="panel-heading">
+        <div><h2 id="b2c-dialog-title">Request M-Pesa disbursement</h2>
+          <p>Application {display(draft.reference)} · manual finance action · provider confirmation is still required</p></div>
+        <button className="icon-button" type="button" onClick={onClose} aria-label="Close disbursement dialog">×</button>
+      </div>
+      <form onSubmit={(event) => { event.preventDefault(); onSubmit({ phone, firstDue }); }}>
+        <label className="dialog-field">Recipient M-Pesa number
+          <input type="tel" inputMode="tel" autoComplete="tel" value={phone}
+            onChange={(event) => setPhone(event.target.value)} placeholder="07XX XXX XXX" required />
+        </label>
+        <label className="dialog-field">First repayment due date
+          <input type="date" value={firstDue} onChange={(event) => setFirstDue(event.target.value)} required />
+        </label>
+        <p className="dialog-warning">This is a manual finance action. Submitting sends one B2C request; the loan is not created until Safaricom returns a matching successful callback.</p>
+        <div className="dialog-actions">
+          <button className="button-secondary" type="button" onClick={onClose} disabled={busy}>Cancel</button>
+          <button className="button-primary" type="submit" disabled={busy || !phone.trim() || !firstDue}>
+            {busy ? "Submitting…" : "Submit disbursement request"}
+          </button>
+        </div>
+      </form>
+    </section>
+  </div>;
+}
+
+function GenericWorkspace({ pageId, view, offset, setOffset, onAction, onOpenDisbursement, actionBusy, actionMessage }) {
   const title = PAGE_TITLES[pageId] || "Dashboard";
   const columns = adminColumns[pageId] || [["Metric", "key"], ["Value", "value"]];
   const rows = Array.isArray(view.data) ? view.data :
@@ -279,7 +314,8 @@ function GenericWorkspace({ pageId, view, offset, setOffset, onAction, actionBus
     return <div className="table-actions">{choices.map(([label, decision]) =>
       <button key={decision} className="button-secondary" disabled={actionBusy}
         onClick={() => onAction(row.id, decision, label)}>{label}</button>
-    )}</div>;
+    )}{pageId === "applications" && row.status === "PROCESSING" && <button className="button-primary"
+      disabled={actionBusy} onClick={() => onOpenDisbursement(row)}>Request M-Pesa disbursement</button>}</div>;
   }
   return <>
     <div className="welcome-row"><div><div className="eyebrow">ADMIN WORKSPACE</div>
@@ -320,6 +356,7 @@ export default function AdminPage() {
   const [revision, setRevision] = useState(0);
   const [actionBusy, setActionBusy] = useState(false);
   const [actionMessage, setActionMessage] = useState("");
+  const [disbursementDraft, setDisbursementDraft] = useState(null);
   const [authState, setAuthState] = useState("loading");
   const postAction = useRef(createLendingActionClient());
   const view = useAdminView(active, active === "dashboard" ? "" : search, offset, revision, authState === "signed-in");
@@ -359,6 +396,19 @@ export default function AdminPage() {
     } catch (error) { setActionMessage(error.message); }
     finally { setActionBusy(false); }
   }
+  async function requestB2CDisbursement({ phone, firstDue }) {
+    if (actionBusy || !disbursementDraft) return;
+    setActionBusy(true); setActionMessage("");
+    try {
+      await postAction.current("/admin/disbursements/" + encodeURIComponent(disbursementDraft.id) + "/request", {
+        phone_number: phone.trim(), first_due: firstDue,
+      });
+      setActionMessage("B2C disbursement request submitted. Awaiting Safaricom confirmation.");
+      setDisbursementDraft(null);
+      setRevision(value => value + 1);
+    } catch (error) { setActionMessage(error.message); }
+    finally { setActionBusy(false); }
+  }
   const [openGroups, setOpenGroups] = useState(
     Object.fromEntries(NAV_GROUPS.map((group) => [group.label, true]))
   );
@@ -376,7 +426,7 @@ export default function AdminPage() {
       <style>{styles}</style>
       <Sidebar
         active={active}
-        onNavigate={(page) => { setActive(page); setSearch(""); setOffset(0); setActionMessage(""); }}
+        onNavigate={(page) => { setActive(page); setSearch(""); setOffset(0); setActionMessage(""); setDisbursementDraft(null); }}
         openGroups={openGroups}
         onToggleGroup={toggleGroup}
         mobileOpen={mobileOpen}
@@ -386,7 +436,11 @@ export default function AdminPage() {
         <Header title={title} onMenu={() => setMobileOpen(true)} search={search} setSearch={(value) => { setSearch(value); setOffset(0); }} />
         <div className="content-area">
           {active === "dashboard" ? <Dashboard view={view} /> : <GenericWorkspace pageId={active} view={view} offset={offset} setOffset={setOffset}
-            onAction={reviewApplication} actionBusy={actionBusy} actionMessage={actionMessage} />}
+            onAction={reviewApplication} onOpenDisbursement={(row) => setDisbursementDraft({
+              id: row.id, reference: row.application_reference, phone: row.details?.mpesa_phone || "",
+            })} actionBusy={actionBusy} actionMessage={actionMessage} />}
+          <DisbursementDialog draft={disbursementDraft} busy={actionBusy}
+            onClose={() => setDisbursementDraft(null)} onSubmit={requestB2CDisbursement} />
         </div>
         <footer className="admin-footer">
           <span>© {new Date().getFullYear()} Hustler Loans · Nyota Financial Services Ltd.</span>
@@ -519,6 +573,12 @@ h2{font-size:13px;font-weight:600;margin:0;color:var(--text)}
 .button-primary:hover{filter:brightness(1.08)}
 .button-secondary{background:rgba(255,255,255,.025);border:1px solid var(--border-md);color:var(--muted)}
 .button-secondary:hover{border-color:rgba(201,168,76,.35);color:var(--gold-200)}
+.dialog-backdrop{position:fixed;z-index:80;inset:0;background:rgba(0,0,0,.68);display:grid;place-items:center;padding:20px}
+.dialog-card{width:min(100%,520px);background:var(--panel);border:1px solid var(--border-md);border-radius:12px;padding:21px;box-shadow:0 24px 70px rgba(0,0,0,.45)}
+.dialog-card form{display:grid;gap:15px}.dialog-field{display:grid;gap:7px;color:var(--muted);font-size:11px;font-weight:600}
+.dialog-field input{width:100%;background:var(--deep);border:1px solid var(--border-md);border-radius:6px;color:var(--text);padding:10px 11px;font-size:12px;outline:none}
+.dialog-field input:focus{border-color:var(--gold)}.dialog-warning{margin:0;color:var(--faint);font-size:10px;line-height:1.55}
+.dialog-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:3px}
 .table-scroll{overflow-x:auto}
 table{width:100%;border-collapse:collapse;min-width:650px}
 th{text-align:left;padding:12px 15px;background:rgba(255,255,255,.018);font-size:9px;text-transform:uppercase;letter-spacing:.8px;color:var(--faint);font-weight:600;white-space:nowrap}
