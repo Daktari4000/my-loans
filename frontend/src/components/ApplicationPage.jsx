@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import HtmlMarkup from './HtmlMarkup.jsx';
-import BorrowerLogin from './BorrowerLogin.jsx';
+import BorrowerAuthPage from './BorrowerAuthPage.jsx';
 import { getLoanQuote } from '../services/api/pricing.js';
 import { createLendingActionClient } from '../services/api/lendingActions.js';
 import { supabase } from '../lib/supabase.js';
@@ -243,7 +243,7 @@ export default function ApplicationPage({ amount, fee }) {
   if (authState === 'unconfigured') {
     return <main className="application-page"><p className="application-form-message error" role="alert">Secure sign-in is not configured.</p></main>;
   }
-  if (authState === 'signed-out') return <BorrowerLogin redirectTo="/application" />;
+  if (authState === 'signed-out') return <BorrowerAuthPage mode="signup" redirectTo="/application" />;
 
   return (
     <main className="application-page">

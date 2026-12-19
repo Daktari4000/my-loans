@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import BorrowerLogin from '../../components/BorrowerLogin.jsx';
+import BorrowerAuthPage from '../../components/BorrowerAuthPage.jsx';
 import { supabase } from '../../lib/supabase.js';
 import { fetchWithBearer } from '../../lib/authenticatedFetch.js';
 import { getBorrowerView } from '../../services/api/borrowerViews.js';
@@ -236,7 +236,7 @@ export default function BorrowerDashboardPage() {
 
   if (authState === 'loading') return <main className="main"><div className="loading">Checking your secure sign-in…</div></main>;
   if (authState === 'unconfigured') return <main className="main"><div className="alert error">Secure sign-in is not configured.</div></main>;
-  if (authState === 'signed-out') return <BorrowerLogin redirectTo={window.location.pathname} />;
+  if (authState === 'signed-out') return <BorrowerAuthPage mode="signin" redirectTo={window.location.pathname} />;
   if (accountState === 'checking') return <main className="main"><div className="loading">Checking your borrower access…</div></main>;
   if (accountState === 'unavailable') return <main className="main"><div className="alert error">{accountMessage} <a href="/application">Continue to your application →</a></div></main>;
 

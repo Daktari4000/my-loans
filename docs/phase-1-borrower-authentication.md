@@ -2,10 +2,12 @@
 
 ## Scope and outcome
 
-Phase 1 connects the borrower application flow to Supabase Auth and the
-FastAPI API without introducing a second password or PIN system. A borrower
-signs in with Supabase email OTP, the browser keeps the Supabase session, and
-protected API calls send the Supabase access token as a Bearer token.
+Phase 1 connects the borrower registration and application flow to Supabase
+Auth and the FastAPI API. Borrowers create an account with a password, confirm
+their email address, and keep the Supabase session in the browser. Protected
+API calls send the Supabase access token as a Bearer token. Supabase Auth owns
+password storage and verification; the application database never stores a
+borrower password.
 
 The API verifies the token against Supabase JWKS and checks the issuer,
 audience, expiry, issued-at time, and subject before using the subject as the
@@ -14,31 +16,31 @@ role supplied by the browser.
 
 ## Request flow
 
-1. `BorrowerLogin` requests a Supabase email OTP and uses a same-origin,
-   path-only redirect target.
-2. Supabase returns a session containing an access token. The frontend keeps
+1. `BorrowerAuthPage` uses Supabase password sign-up for `/signup` and the
+   signed-out `/application` entry, while `/login` and `/dashboard` use
+   password sign-in. Redirect targets are same-origin and path-only.
+2. New borrowers confirm the email link before continuing to the application.
+   Password reset uses a separate same-origin recovery route and never reveals
+   whether an email address exists.
+3. Supabase returns a session containing an access token. The frontend keeps
    the session in Supabase's configured browser storage and obtains the current
    token with `supabase.auth.getSession()` immediately before protected API
    calls.
-3. `fetchWithBearer` adds `Authorization: Bearer <access-token>` to borrower
+4. `fetchWithBearer` adds `Authorization: Bearer <access-token>` to borrower
    view requests and state-changing lending requests. Loan submissions also
    retain their `Idempotency-Key` across a retry.
-4. FastAPI obtains the JWKS signing key and verifies the access token. The
+5. FastAPI obtains the JWKS signing key and verifies the access token. The
    expected issuer is `SUPABASE_JWT_ISSUER`, or the configured Supabase URL with
    `/auth/v1` appended when the explicit issuer is omitted. The audience is
    `authenticated` by default.
-5. Existing borrower views and lending actions resolve the profile by the
+6. Existing borrower views and lending actions resolve the profile by the
    verified Auth UUID (`borrower_profiles.auth_user_id`) and allow access only
    when `account_status = 'active'`.
-6. A verified Auth user without a profile may submit the first application.
+7. A verified Auth user without a profile may submit the first application.
    The API validates the name and National ID, creates a profile with
    `account_status = 'pending'`, and creates the application in the same
    database transaction. A repeated Auth UUID or idempotency key returns the
    original result rather than creating a second profile or application.
-7. New borrower identities may be created only from the `/application` entry
-   flow. The general `/login` and `/dashboard` entry points use
-   `shouldCreateUser: false`, so an unknown email cannot create an orphaned
-   Auth account by attempting to sign in there.
 8. Staff identities are rejected by the first-application API guard. An admin
    session therefore cannot be converted into a borrower by posting directly
    to the public application endpoint.
@@ -59,8 +61,9 @@ role supplied by the browser.
   configured.
 - The M-Pesa number is a validated application contact/disbursement field. It
   is stored as application detail and is not used as an authentication factor.
-- The flow does not collect a dashboard PIN, password, SMS OTP, M-Pesa PIN,
-  STK payment code, or other payment credential.
+- The flow does not collect a dashboard PIN, SMS OTP, M-Pesa PIN, STK payment
+  code, or other payment credential. Supabase Auth handles the borrower
+  password and the application never persists it.
 - Audit metadata redacts password, PIN, OTP, token, authorization, and National
   ID-shaped values before persistence.
 
@@ -80,14 +83,18 @@ The following checks were read-only:
   `anon`/`authenticated` table grants; the service role has the operational
   privileges used by the API.
 - Hosted security, performance, and health issue checks returned no warnings.
-- This implementation did not apply, alter, or replay any Supabase migration.
+- The hosted migration history already contains the local production schema
+  changes through `single_admin_auth_guard`; no additional schema migration is
+  required for password sign-up because Supabase Auth owns the password.
+- The untracked local migration candidates were not replayed: they duplicate
+  hosted changes and some target columns that do not exist in the live schema.
 - The Auth cleanup leaves only the provisioned `info@agapehaven.online` staff
   identity and its single active `super_admin` mapping. Previously created
   non-admin Auth identities were revoked/removed; no borrower profile was
   attached to either identity, and no admin route or staff mapping was changed.
 
-The untracked local migration history contains an older candidate that refers
-to `national_id_number`. It must not be replayed against the hosted project.
+The local migration history contains older candidates that refer to
+`national_id_number`. They must not be replayed against the hosted project.
 Any future schema change must be reconciled with the hosted migration history,
 reviewed, and explicitly approved before it is applied.
 
@@ -104,9 +111,10 @@ reviewed, and explicitly approved before it is applied.
 - `backend/app/security/audit.py`: sensitive audit metadata redaction.
 - `frontend/src/lib/supabase.js` and
   `frontend/src/lib/authenticatedFetch.js`: session and Bearer-token helpers.
-- `frontend/src/components/BorrowerLogin.jsx`, `ApplicationPage.jsx`, and
-  `BorrowerDashboard.jsx`: sign-in gates, safe redirects, borrower-entry
-  sequencing, and sign-out.
+- `frontend/src/components/BorrowerAuthPage.jsx`, `BorrowerLogin.jsx`,
+  `ApplicationPage.jsx`, and `BorrowerDashboard.jsx`: password sign-up,
+  sign-in, password recovery, safe redirects, borrower-entry sequencing, and
+  sign-out.
 - `frontend/src/services/api/borrowerViews.js` and `lendingActions.js`:
   protected API requests and idempotent submission retries.
 - `frontend/src/markup/application.js` and `frontend/src/components/SiteFooter.jsx`:
@@ -126,8 +134,8 @@ commit them or place them in frontend source:
   appropriate, and a high-entropy `ID_LAST4_HMAC_KEY`.
 - Frontend: `VITE_SUPABASE_URL` and
   `VITE_SUPABASE_PUBLISHABLE_KEY`.
-- Supabase Auth: email OTP settings and redirect allow-list entries for each
-  approved environment origin.
+- Supabase Auth: email/password sign-up, email confirmation, password reset,
+  and redirect allow-list entries for each approved environment origin.
 
 The service-role key and HMAC key must remain backend-only. Frontend builds may
 contain only the Supabase publishable key, never a service-role or secret key.
@@ -137,16 +145,17 @@ contain only the Supabase publishable key, never a service-role or secret key.
 The supplied `hustler-borrower-auth-integration.zip` was inspected rather than
 copied over the checkout. Its route-gate concept was adapted to the existing
 borrower dashboard through the already implemented `/security/me` endpoint.
-The package's second Supabase client and password/OTP registration screens were
-not imported: this project already has one shared Supabase client and an
-approved passwordless email-link borrower flow, and introducing a competing
-password or PIN system would create an authentication path that is not part of
-the current product decision. The existing Hustler Loans colors, typography,
-layout and navigation were left unchanged.
+The package's second Supabase client and replacement styling were not imported.
+The borrower password flow is implemented through this project's one shared
+Supabase client, with the existing Hustler Loans colors, typography, layout and
+navigation left unchanged. The admin route remains on its separate provisioned
+staff sign-in flow.
 
 This integration added no database schema objects and required no new
 migration. The live borrower authorization fields and backend endpoint were
-verified before the frontend gate was connected.
+verified before the frontend gate was connected. The password registration
+page uses Supabase Auth's existing email/password capability; no password or
+credential column was added to public tables.
 
 Before production enablement, reconcile the local migration files with the
 hosted migration history, configure a reviewed staff activation workflow for
@@ -158,9 +167,10 @@ user. No production borrower data was created by this work.
 The following checks passed during implementation:
 
 ```text
-backend: 48 passed, 3 existing pytest collection warnings
+backend: 58 passed, 4 existing pytest collection warnings
 frontend request tests: 3 passed
 frontend production build: passed
+rendered UI smoke check: /signup, /login recovery, and /admin/login verified locally
 git diff --check: passed
 ```
 

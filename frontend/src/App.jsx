@@ -3,12 +3,13 @@ import LandingPage from './components/landing/LandingPage.jsx';
 import ApplicationPage from './components/ApplicationPage.jsx';
 import LoaderPage from './components/LoaderPage.jsx';
 import BorrowerLogin from './components/BorrowerLogin.jsx';
+import BorrowerAuthPage from './components/BorrowerAuthPage.jsx';
 import { publicPageUrl } from './publicPages.js';
 
 const titles = {
   loans: 'Loans', calculator: 'Loan calculator', apply: 'Apply', impact: 'Impact',
   compliance: 'Compliance', faqs: 'FAQs', contact: 'Contact', investors: 'Funding partners',
-  application: 'Loan application', login: 'My account',
+  application: 'Loan application', login: 'My account', signup: 'Create your account',
 };
 
 const entryMotionKey = 'hustler-loans-entry-motion-seen';
@@ -53,6 +54,8 @@ export default function App() {
         <div className={phase === 'revealing' ? 'homepage-transition' : undefined} aria-hidden={phase !== 'complete'}>
           {page === 'application'
             ? <ApplicationPage amount={params.get('amount')} fee={params.get('fee')} />
+            : page === 'signup'
+              ? <BorrowerAuthPage mode="signup" redirectTo="/application" />
             : page === 'login'
               ? <BorrowerLogin />
               : <LandingPage page={page} />}
