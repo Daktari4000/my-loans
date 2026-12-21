@@ -25,7 +25,7 @@ Keep the H emblem, favicon, loading motion, colors, typography, page order, loan
 
 The existing wizard currently prepares a preview in browser memory. It does not save an application or request payment. When the API is connected, replace the browser calculations with the returned quote and show submission success only after the application has been saved.
 
-The calculator currently accepts intermediate amounts. Show an unavailable quote when the requested amount lacks an approved price rule. Do not infer a fee from the next package. Debounce quote requests while a slider moves and discard responses for an older selection.
+The calculator and application review accept whole-KSh amounts from KSh 1,000 to KSh 2,000,000. Exact package fees remain fixed; intermediate amounts use the next published package tier and amounts above KSh 100,000 use the highest published package rate. Debounce quote requests while a slider moves and discard responses for an older selection. A quote is not an approval.
 
 ## Deferred work
 

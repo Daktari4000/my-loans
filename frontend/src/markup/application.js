@@ -58,6 +58,7 @@ export const applicationWizardMarkup = originalWizard
   .replace('Complete your application in six guided steps. All progress is auto-saved — resume anytime from your dashboard.', 'Complete the six steps to prepare your application. Your information stays on this page only.')
   .replace('<span class="rk">Net Disbursement</span>', '<span class="rk">Loan Amount to M-Pesa</span>')
   .replace('<span class="rk">Total Repayable</span>', '<span class="rk">Total Repayment</span>')
+  .replace('<span class="rk">APR</span>', '<span class="rk">Indicative flat annual rate</span>')
   .replace(/Step <strong>2<\/strong> of 6[^<]*<span[^>]*>[\s\S]*?<\/span> Auto-saved/, 'Step <strong>1</strong> of 6');
 
 export const applicationOverviewMarkup = applyMarkup.replace(

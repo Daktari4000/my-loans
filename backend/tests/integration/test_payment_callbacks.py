@@ -17,7 +17,7 @@ class PaymentCallbackTests(unittest.TestCase):
         self.db.execute('PRAGMA foreign_keys = ON')
         self.db.create_function('now', 0, lambda: datetime.now(timezone.utc).isoformat())
         self.db.executescript(Path(__file__).with_name('lending_fixture.sql').read_text(encoding='utf-8'))
-        self.db.execute("UPDATE loan_pricing_versions SET status = 'approved' WHERE version_code = 'initial-2026'")
+        self.db.execute("UPDATE loan_pricing_versions SET status = 'approved' WHERE version_code = 'available-engine-2026'")
         self.db.commit()
         self.store = LendingStore(TestConnection(self.db))
         self.borrower = self.store.create_profile('CALLBACK-TEST', 'Callback Borrower', '12345678', key='callback-profile')

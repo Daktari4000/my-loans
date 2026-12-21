@@ -29,9 +29,9 @@ The development server forwards `/api` requests to `http://127.0.0.1:8000`. Set 
 | --- | --- |
 | GET /health | Available |
 | GET /api/v1/pricing/packages | Available |
-| GET /api/v1/pricing/quote?amount=20000 | Available for the eight supplied packages and 12 months |
-| Application, account, loan, repayment and payment routes | Not implemented |
+| GET /api/v1/pricing/quote?amount=20000 | Available for whole-KSh amounts from KSh 1,000 to KSh 2,000,000 over 12 months |
+| Application, account, loan, repayment and payment routes | Implemented in the backend; authenticated context and frontend wiring are required for live use |
 
-The calculator and application review request quotes from the API. Application submission remains unavailable and retains the entered values on the page. The quote assumes the withdrawal fee is paid separately and uses indicative terms.
+The calculator and application review request quotes from the API. The current frontend review remains preview-oriented, while the backend application endpoint persists an authenticated submission with an idempotency key and the approved generalized pricing policy. The quote assumes the withdrawal fee is paid separately and uses indicative terms.
 
-No database migrations were created or run for this connection. Pricing currently comes from the Python package table. A deployment needs a separately hosted API and a configured browser API base or same-origin routing.
+The generalized pricing migration adds a configurable amount policy to Supabase. The local API calculates from the same available-set rule: exact package fee, next package tier for intermediate amounts, and the highest published package rate above KSh 100,000. The migration files have been validated against a disposable PostgreSQL 15 instance; applying them to hosted Supabase remains a deployment action. A deployment needs a separately hosted API and a configured browser API base or same-origin routing.

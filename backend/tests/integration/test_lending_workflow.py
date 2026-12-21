@@ -48,7 +48,7 @@ class LendingWorkflowTests(unittest.TestCase):
         self.db.create_function("now", 0, lambda: datetime.now(timezone.utc).isoformat())
         self.db.executescript(Path(__file__).with_name("lending_fixture.sql").read_text(encoding="utf-8"))
         # The committed pricing baseline stays draft. Lifecycle tests opt in locally.
-        self.db.execute("UPDATE loan_pricing_versions SET status = 'approved' WHERE version_code = 'initial-2026'")
+        self.db.execute("UPDATE loan_pricing_versions SET status = 'approved' WHERE version_code = 'available-engine-2026'")
         self.db.commit()
         self.store = LendingStore(TestConnection(self.db))
         self.views = LendingViews(self.store)
@@ -91,6 +91,20 @@ class LendingWorkflowTests(unittest.TestCase):
             self.store.submit_application(borrower, 1000, key="details-key", details={"county": "Kisumu"})
         with self.assertRaises(ValueError), self.db:
             self.store.submit_application(borrower, 1000, key="bad-details", details={"unknown": "value"})
+
+    def test_generalized_engine_persists_an_arbitrary_large_amount(self):
+        with self.db:
+            borrower = self.store.create_profile("TEST-LARGE", "Large Amount Borrower", "12345678", key="profile-large")
+            application_id = self.store.submit_application(borrower, 1_000_000, key="submit-large")
+        quote = self.db.execute(
+            "SELECT version_code, principal_minor, fee_minor, interest_minor, pricing_policy_code, pricing_basis "
+            "FROM application_quotes WHERE application_id = ?",
+            (application_id,),
+        ).fetchone()
+        self.assertEqual(quote, (
+            "available-engine-2026", 100_000_000, 4_999_000, 19_200_000,
+            "available-amount-engine-2026", "largest_package_rate",
+        ))
 
     def test_full_lifecycle_and_dashboard_handoff(self):
         with self.db:

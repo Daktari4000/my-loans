@@ -19,6 +19,22 @@ CREATE TABLE pricing_rules (
     PRIMARY KEY (version_code, principal_minor, term_months)
 );
 
+CREATE TABLE pricing_amount_policies (
+    policy_code text PRIMARY KEY,
+    version_code text NOT NULL REFERENCES loan_pricing_versions(version_code),
+    product_code text NOT NULL,
+    min_principal_minor bigint NOT NULL CHECK (min_principal_minor > 0),
+    max_principal_minor bigint NOT NULL CHECK (max_principal_minor >= min_principal_minor),
+    withdrawal_fee_mode text NOT NULL CHECK (
+        withdrawal_fee_mode IN ('ceiling_package_then_largest_rate')
+    ),
+    withdrawal_fee_rate_ppm integer NOT NULL CHECK (withdrawal_fee_rate_ppm >= 0),
+    monthly_rate_bps integer NOT NULL CHECK (monthly_rate_bps >= 0),
+    term_months integer NOT NULL CHECK (term_months > 0),
+    fee_treatment text NOT NULL CHECK (fee_treatment IN ('separate', 'deducted', 'financed')),
+    UNIQUE (version_code, product_code)
+);
+
 -- Fee treatment and product mapping await business approval.
 INSERT INTO loan_pricing_versions (version_code, status)
 VALUES ('initial-2026', 'draft');
@@ -34,6 +50,30 @@ VALUES
     ('initial-2026', 3000000, 149900, 160, 12),
     ('initial-2026', 5000000, 160000, 160, 12),
     ('initial-2026', 10000000, 499900, 160, 12);
+
+INSERT INTO loan_pricing_versions (version_code, status)
+VALUES ('available-engine-2026', 'draft');
+
+INSERT INTO pricing_rules
+    (version_code, principal_minor, withdrawal_fee_minor, monthly_rate_bps, term_months, fee_treatment)
+VALUES
+    ('available-engine-2026', 100000, 19900, 160, 12, 'separate'),
+    ('available-engine-2026', 300000, 29900, 160, 12, 'separate'),
+    ('available-engine-2026', 500000, 39900, 160, 12, 'separate'),
+    ('available-engine-2026', 1000000, 59900, 160, 12, 'separate'),
+    ('available-engine-2026', 2000000, 99900, 160, 12, 'separate'),
+    ('available-engine-2026', 3000000, 149900, 160, 12, 'separate'),
+    ('available-engine-2026', 5000000, 160000, 160, 12, 'separate'),
+    ('available-engine-2026', 10000000, 499900, 160, 12, 'separate');
+
+INSERT INTO pricing_amount_policies
+    (policy_code, version_code, product_code, min_principal_minor,
+     max_principal_minor, withdrawal_fee_mode, withdrawal_fee_rate_ppm,
+     monthly_rate_bps, term_months, fee_treatment)
+VALUES
+    ('available-amount-engine-2026', 'available-engine-2026', 'ALL_SUPPORTED_PRODUCTS',
+     100000, 200000000, 'ceiling_package_then_largest_rate', 49990,
+     160, 12, 'separate');
 
 
 
@@ -91,9 +131,11 @@ CREATE TABLE application_quotes (
     interest_minor bigint NOT NULL CHECK (interest_minor >= 0),
     fee_minor bigint NOT NULL CHECK (fee_minor >= 0),
     total_repayment_minor bigint NOT NULL CHECK (total_repayment_minor = principal_minor + interest_minor),
-    created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (version_code, principal_minor, term_months)
-        REFERENCES pricing_rules(version_code, principal_minor, term_months)
+    pricing_policy_code text REFERENCES pricing_amount_policies(policy_code),
+    pricing_basis text CHECK (pricing_basis IS NULL OR pricing_basis IN (
+        'exact_package', 'next_package_tier', 'largest_package_rate'
+    )),
+    created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX application_quotes_application_idx ON application_quotes(application_id);
 

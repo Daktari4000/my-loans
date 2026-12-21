@@ -15,7 +15,8 @@ Record references and unique business identifiers for submitted applications, pr
 | `accounts` | Account reference, status and timestamps |
 | `borrower_profiles` | Account reference, name, national ID reference, M-Pesa number, optional email and county |
 | `loan_products` | Code, name, description, amount and term bounds, availability |
-| `pricing_rules` | Product, version, package principal, monthly rate, fee, fee treatment and effective dates |
+| `pricing_rules` | Product, version, exact package principal, monthly rate, fee and fee treatment |
+| `pricing_amount_policies` | Versioned amount range, generalized fee rule, rate, term and fee treatment for quote calculations |
 | `applications` | Account, product, requested amount and term, purpose, description, status and submission time |
 | `application_business_details` | Application, hustle type, county, business age, income band and registration details |
 | `application_events` | Application, previous and new status, event time and reason |
@@ -47,4 +48,4 @@ Index application status and submission time, account and loan references, due d
 
 ## Seed data
 
-Seed the eight packages in [business rules](business-rules.md). Keep product mapping and intermediate amount pricing unresolved until the team confirms them. Do not use real borrower records in development seeds.
+Seed the eight exact packages and the approved available amount policy in [business rules](business-rules.md). Keep product mapping and any future fee policy changes versioned. Do not use real borrower records in development seeds.

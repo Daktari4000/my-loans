@@ -2,8 +2,8 @@
 
 from fastapi import APIRouter, HTTPException
 
-from app.pricing.service import WITHDRAWAL_FEES, quote_package
 from app.pricing.cashflows import calculate_cash_flow
+from app.pricing.service import WITHDRAWAL_FEES, quote_package
 
 router = APIRouter(prefix="/pricing", tags=["pricing"])
 
@@ -34,6 +34,7 @@ def get_quote(amount: int, months: int = 12):
         "principal": str(quote.principal),
         "months": quote.months,
         "monthly_rate": str(quote.monthly_rate),
+        "pricing_basis": quote.pricing_basis,
         "interest": str(quote.interest),
         "withdrawal_fee": str(quote.withdrawal_fee),
         "total_repayment": str(quote.total_repayment),

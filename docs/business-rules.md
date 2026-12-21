@@ -38,7 +38,7 @@ Example for KES 20,000 over 12 months
 | Indicative monthly instalment | 1,986.67 |
 | Total outlay with separately paid fee | 24,839.00 |
 
-The calculator currently allows KES 500 to 100,000 in increments of KES 500, with a default of KES 20,000 over 12 months. It allows terms from 3 to 12 months. The eight packages do not define a fee for every slider value. Until the team supplies a rule for intermediate amounts, return an unavailable quote for those amounts. Do not extrapolate pricing for the larger products shown in the wizard.
+The available amount engine accepts any whole-KSh amount from KES 1,000 to KES 2,000,000 over the currently supported 12-month term. It preserves the eight exact package fees above. An amount between published packages uses the next published package tier fee. An amount above KES 100,000 uses the highest published package fee rate, KES 4,999 / KES 100,000 = 4.999%, through the KES 2,000,000 limit. The engine records the pricing basis so the quote remains auditable. This is a quote rule only: it does not approve an application or initiate disbursement.
 
 The old modal contains a separate 70% qualification and 15% check-fee calculation. It does not define the supplied package pricing. The public dashboard's sample transactions are fictional. The static APR shown in the frontend is not a verified APR calculation. Use the approved method and actual cash flows before publishing APR for a real offer.
 
@@ -79,7 +79,6 @@ approval are complete.
 
 ## Decisions still needed
 
-- Pricing for intermediate amounts and products above KES 100,000.
 - Which products use each package and whether any terms differ by product.
 - The approved treatment and refund policy for withdrawal fees.
 - APR methodology, rounding and repayment allocation policy.

@@ -1,6 +1,6 @@
+import unittest
 from datetime import date
 from decimal import Decimal
-import unittest
 
 from app.applications.state import validate_transition
 from app.ledger.service import LedgerEntry, validate_balanced
@@ -77,10 +77,10 @@ class ApplicationPlanTests(unittest.TestCase):
         self.assertEqual(plan.quote, quote_package(30000))
         self.assertEqual(sum(row.amount_due for row in plan.schedule), plan.quote.total_repayment)
 
-    def test_unsupported_package_is_rejected(self):
+    def test_amount_outside_available_engine_is_rejected(self):
         from app.applications.service import prepare_application
         with self.assertRaises(ValueError):
-            prepare_application(1234, first_due=date(2028, 1, 31))
+            prepare_application(999, first_due=date(2028, 1, 31))
 
 
 if __name__ == "__main__":

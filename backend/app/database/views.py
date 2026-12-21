@@ -247,12 +247,20 @@ class LendingViews:
 
     def pricing(self):
         rows = self.store.execute(
-            "SELECT v.version_code, v.status, MIN(r.principal_minor), MAX(r.principal_minor), COUNT(*) "
-            "FROM public.loan_pricing_versions v JOIN public.pricing_rules r ON r.version_code = v.version_code "
-            "GROUP BY v.version_code, v.status ORDER BY v.version_code"
+            "SELECT v.version_code, v.status, "
+            "COALESCE(p.min_principal_minor, MIN(r.principal_minor)), "
+            "COALESCE(p.max_principal_minor, MAX(r.principal_minor)), COUNT(r.principal_minor), "
+            "p.withdrawal_fee_mode, p.withdrawal_fee_rate_ppm "
+            "FROM public.loan_pricing_versions v "
+            "JOIN public.pricing_rules r ON r.version_code = v.version_code "
+            "LEFT JOIN public.pricing_amount_policies p ON p.version_code = v.version_code "
+            "AND p.product_code = 'ALL_SUPPORTED_PRODUCTS' "
+            "GROUP BY v.version_code, v.status, p.min_principal_minor, p.max_principal_minor, "
+            "p.withdrawal_fee_mode, p.withdrawal_fee_rate_ppm ORDER BY v.version_code"
         ).fetchall()
         return [dict(name=r[0], version_code=r[0], status=r[1], minimum_amount=amount(r[2]),
-                     maximum_amount=amount(r[3]), pricing_rule_count=r[4]) for r in rows]
+                     maximum_amount=amount(r[3]), pricing_rule_count=r[4],
+                     withdrawal_fee_mode=r[5], withdrawal_fee_rate_ppm=r[6]) for r in rows]
 
     def statement(self, borrower_id, loan_id):
         loan = next((item for item in self.loans(borrower_id) if item["id"] == str(loan_id)), None)

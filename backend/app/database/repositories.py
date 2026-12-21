@@ -17,7 +17,11 @@ from app.applications.service import prepare_application
 from app.applications.tracking import new_public_reference
 from app.ledger.service import LedgerEntry, reversal_entries, validate_balanced
 from app.loans.service import Instalment
-from app.pricing.service import quote_package
+from app.pricing.service import (
+    AVAILABLE_ENGINE_PRODUCT_CODE,
+    AVAILABLE_ENGINE_VERSION,
+    quote_package,
+)
 from app.repayments.service import InstalmentBalance, allocate_interest_first, money
 
 
@@ -191,7 +195,9 @@ class LendingStore:
             (identifier(), application_id, target),
         )
 
-    def submit_application(self, borrower_id, amount, *, key, version="initial-2026", details=None):
+    def submit_application(
+        self, borrower_id, amount, *, key, version=AVAILABLE_ENGINE_VERSION, details=None
+    ):
         quote = quote_package(amount)
         details = application_details({} if details is None else details)
         application_id = identifier()
@@ -199,13 +205,48 @@ class LendingStore:
 
         def action():
             self.one("SELECT id FROM public.borrower_profiles WHERE id = %s", (borrower_id,))
-            rule = self.one(
-                "SELECT r.withdrawal_fee_minor, r.monthly_rate_bps, r.fee_treatment "
-                "FROM public.pricing_rules r JOIN public.loan_pricing_versions v ON v.version_code = r.version_code "
-                "WHERE r.version_code = %s AND r.principal_minor = %s AND r.term_months = %s AND v.status = 'approved'",
-                (version, minor(quote.principal), quote.months),
+            policy = self.one(
+                "SELECT p.policy_code, p.min_principal_minor, p.max_principal_minor, "
+                "p.withdrawal_fee_mode, p.withdrawal_fee_rate_ppm, p.monthly_rate_bps, "
+                "p.term_months, p.fee_treatment "
+                "FROM public.pricing_amount_policies p "
+                "JOIN public.loan_pricing_versions v ON v.version_code = p.version_code "
+                "WHERE p.version_code = %s AND p.product_code = %s AND v.status = 'approved'",
+                (version, AVAILABLE_ENGINE_PRODUCT_CODE),
             )
-            if tuple(rule) != (minor(quote.withdrawal_fee), 160, "separate"):
+            principal_minor = minor(quote.principal)
+            policy_code, minimum, maximum, fee_mode, fee_rate_ppm, monthly_rate_bps, term_months, fee_treatment = policy
+            if not minimum <= principal_minor <= maximum:
+                raise ValueError("Loan amount is outside the approved pricing policy")
+            if fee_mode != "ceiling_package_then_largest_rate":
+                raise ValueError("Approved pricing uses an unsupported amount policy")
+            if quote.months != term_months or int(quote.monthly_rate * 10_000) != monthly_rate_bps:
+                raise ValueError("Approved pricing differs from the implemented calculation")
+            if fee_treatment != "separate":
+                raise ValueError("The approved pricing policy must use a separate withdrawal fee")
+
+            exact_rule = self.execute(
+                "SELECT withdrawal_fee_minor FROM public.pricing_rules "
+                "WHERE version_code = %s AND principal_minor = %s AND term_months = %s",
+                (version, principal_minor, quote.months),
+            ).fetchone()
+            if exact_rule:
+                expected_fee_minor = exact_rule[0]
+                expected_basis = "exact_package"
+            else:
+                next_rule = self.execute(
+                    "SELECT withdrawal_fee_minor FROM public.pricing_rules "
+                    "WHERE version_code = %s AND principal_minor > %s AND term_months = %s "
+                    "ORDER BY principal_minor LIMIT 1",
+                    (version, principal_minor, quote.months),
+                ).fetchone()
+                if next_rule:
+                    expected_fee_minor = next_rule[0]
+                    expected_basis = "next_package_tier"
+                else:
+                    expected_fee_minor = (principal_minor * fee_rate_ppm + 500_000) // 1_000_000
+                    expected_basis = "largest_package_rate"
+            if expected_fee_minor != minor(quote.withdrawal_fee) or expected_basis != quote.pricing_basis:
                 raise ValueError("Approved pricing differs from the implemented calculation")
             self.execute(
                 "INSERT INTO public.loan_applications (id, borrower_id, application_details, public_reference) "
@@ -214,9 +255,11 @@ class LendingStore:
             )
             self.execute(
                 "INSERT INTO public.application_quotes (id, application_id, version_code, principal_minor, "
-                "term_months, interest_minor, fee_minor, total_repayment_minor) VALUES (%s,%s,%s,%s,%s,%s,%s,%s)",
+                "term_months, interest_minor, fee_minor, total_repayment_minor, pricing_policy_code, pricing_basis) "
+                "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
                 (identifier(), application_id, version, minor(quote.principal), quote.months,
-                 minor(quote.interest), minor(quote.withdrawal_fee), minor(quote.total_repayment)),
+                 minor(quote.interest), minor(quote.withdrawal_fee), minor(quote.total_repayment),
+                 policy_code, quote.pricing_basis),
             )
             self.transition(application_id, "SUBMITTED")
             self.execute("UPDATE public.loan_applications SET submitted_at = now() WHERE id = %s", (application_id,))

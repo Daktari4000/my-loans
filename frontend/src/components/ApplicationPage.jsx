@@ -1,13 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import HtmlMarkup from './HtmlMarkup.jsx';
 import BorrowerAuthPage from './BorrowerAuthPage.jsx';
-import { getLoanQuote } from '../services/api/pricing.js';
+import { getLoanQuote, MAX_LOAN_AMOUNT, MIN_LOAN_AMOUNT } from '../services/api/pricing.js';
 import { createLendingActionClient } from '../services/api/lendingActions.js';
 import { supabase } from '../lib/supabase.js';
 import { applicationWizardMarkup } from '../markup/application.js';
 
 function formatShillings(amount) {
   return `KSh ${Number(amount).toLocaleString('en-KE')}`;
+}
+
+function formatIndicativeAnnualRate(monthlyRate, months) {
+  return `${(Number(monthlyRate) * Number(months) * 100).toFixed(2)}% flat annual rate`;
 }
 
 export default function ApplicationPage({ amount, fee }) {
@@ -73,12 +77,28 @@ export default function ApplicationPage({ amount, fee }) {
     const previousButton = wizard.querySelector('[data-wizard-prev]');
     const nextButton = wizard.querySelector('[data-wizard-next]');
 
+    const amountInput = wizard.querySelector('.wiz-step-panel[data-panel="2"] input[type="number"]');
+    const productSelect = wizard.querySelector('.wiz-step-panel[data-panel="2"] select');
+    if (amountInput) {
+      amountInput.min = String(MIN_LOAN_AMOUNT);
+      amountInput.max = String(MAX_LOAN_AMOUNT);
+      amountInput.step = '1';
+    }
     if (amount) {
-      const amountInput = wizard.querySelector('.wiz-step-panel[data-panel="2"] input[type="number"]');
-      const productSelect = wizard.querySelector('.wiz-step-panel[data-panel="2"] select');
-      if (amountInput) amountInput.value = String(amount);
+      if (amountInput) {
+        amountInput.value = String(amount);
+      }
       if (productSelect) {
-        const product = Number(amount) <= 10000 ? 'Hustler Micro' : Number(amount) <= 50000 ? 'Hustler Personal' : 'Hustler Biashara';
+        const value = Number(amount);
+        const product = value <= 10000
+          ? 'Hustler Micro'
+          : value <= 50000
+            ? 'Hustler Personal'
+            : value <= 100000
+              ? 'Hustler Biashara'
+              : value <= 500000
+                ? 'Hustler Boost'
+                : 'Hustler Stock';
         const option = [...productSelect.options].find((item) => item.textContent.startsWith(product));
         if (option) productSelect.value = option.value;
       }
@@ -100,7 +120,7 @@ export default function ApplicationPage({ amount, fee }) {
       const show = (values) => rows.forEach((row, index) => {
         if (values[index] !== undefined) row.textContent = values[index];
       });
-      show([applicant, product, formatShillings(principal), 'Loading quote…', '—', '12 months', '—', '—', 'As shown in your loan agreement']);
+      show([applicant, product, formatShillings(principal), 'Loading quote…', '—', '12 months', '—', '—', 'Loading quote…']);
       try {
         const quote = await getLoanQuote(principal, controller.signal);
         if (currentStep !== 6 || controller.signal.aborted) return;
@@ -110,7 +130,7 @@ export default function ApplicationPage({ amount, fee }) {
           formatShillings(quote.withdrawal_fee) + (quote.refund_preview ? ' · proposed return if charged' : ''),
           formatShillings(quote.principal) + ' to M-Pesa after approval',
           quote.months + ' months', formatShillings(quote.total_repayment),
-          formatShillings(quote.instalments[0]), 'As shown in your loan agreement',
+          formatShillings(quote.instalments[0]), formatIndicativeAnnualRate(quote.monthly_rate, quote.months),
         ]);
       } catch (error) {
         if (error.name !== 'AbortError' && currentStep === 6) {
@@ -160,7 +180,9 @@ export default function ApplicationPage({ amount, fee }) {
         if (field.type === 'email' && !value) continue;
         if (!value) return showInvalid(field, 'Complete this field before continuing.');
         if (field.type === 'email' && !field.validity.valid) return showInvalid(field, 'Enter a valid email address or leave this field blank.');
-        if (field.type === 'number' && Number(value) <= 0) return showInvalid(field, 'Enter a loan amount greater than zero.');
+        if (field.type === 'number' && (Number(value) < MIN_LOAN_AMOUNT || Number(value) > MAX_LOAN_AMOUNT)) {
+          return showInvalid(field, `Enter a whole loan amount between ${formatShillings(MIN_LOAN_AMOUNT)} and ${formatShillings(MAX_LOAN_AMOUNT)}.`);
+        }
         if (field.type === 'tel' && !/^(?:0[17]\d{8}|\+254[17]\d{8})$/.test(value.replace(/[\s-]/g, ''))) {
           return showInvalid(field, 'Enter a valid Kenyan mobile number.');
         }
